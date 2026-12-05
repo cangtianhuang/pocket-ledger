@@ -1,0 +1,51 @@
+name: CI & Release APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run test:run
+      - run: npm run build
+
+      - name: Setup JDK 21 for Android APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Sync Capacitor & Build APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          npx cap sync android
+          sed -i 's|https\\://mirrors.cloud.tencent.com/gradle/gradle-9.8.2-bin.zip|https\\://services.gradle.org/distributions/gradle-9.8.2-bin.zip|g' android/gradle/wrapper/gradle-wrapper.properties
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Upload Release APK (when keystore secret is configured)
+        if: startsWith(github.ref, 'refs/tags/v') && env.ANDROID_KEYSTORE_PATH != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/app/build/outputs/apk/release/app-release.apk

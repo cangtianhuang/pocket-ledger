@@ -1,0 +1,19 @@
+node_modules/
+dist/
+release/*.apk
+*.local
+*.tsbuildinfo
+.DS_Store
+
+# Android build & local secrets
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore/
+android/keystore.properties
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+*.jks
+*.keystore

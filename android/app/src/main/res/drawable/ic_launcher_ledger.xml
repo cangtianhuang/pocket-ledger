@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist ledger book + Yen emblem -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,28 C30.69,28 28,30.69 28,34 L28,74 C28,77.31 30.69,80 34,80 L74,80 C77.31,80 80,77.31 80,74 L80,34 C80,30.69 77.31,28 74,28 Z M35,34 L73,34 C73.55,34 74,34.45 74,35 L74,73 C74,73.55 73.55,74 73,74 L35,74 C34.45,74 34,73.55 34,73 L34,35 C34,34.45 34.45,34 35,34 Z" />
+    <!-- Yen symbol inside -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43.5,41 L48.2,41 L54,50.8 L59.8,41 L64.5,41 L56.4,53.5 L63,53.5 L63,57 L56,57 L56,60 L63,60 L63,63.5 L56,63.5 L56,68.5 L52,68.5 L52,63.5 L45,63.5 L45,60 L52,60 L52,57 L45,57 L45,53.5 L51.6,53.5 Z" />
+</vector>
