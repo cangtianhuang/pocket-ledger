@@ -1,7 +1,7 @@
 # 简账 · PocketLedger
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-0f766e.svg)
-![Platform: Android & Web](https://img.shields.io/badge/Platform-Android%20%7C%20Web-059669.svg)
+![Platform: Android, Mac/PC & Offline Web](https://img.shields.io/badge/Platform-Android%20%7C%20Desktop%20%7C%20Standalone%20HTML-059669.svg)
 ![Network Permission: None](https://img.shields.io/badge/Network%20Permission-None%20(Air--gapped)-0284c7.svg)
 ![TypeScript + React + Capacitor](https://img.shields.io/badge/Stack-React%2019%20%C2%B7%20TS%207%20%C2%B7%20Capacitor%209-334155.svg)
 
@@ -126,16 +126,24 @@ export const myBankAdapter: TableStatementAdapter = {
 
 ```bash
 npm install
-npm run test:run   # 运行单元测试与架构集成测试
-npm run dev        # 启动本地 Web 开发服务器（纯离线浏览器调试）
-npm run build      # TypeScript 类型检查 + Vite 离线构建至 dist/
-npm run cap:sync   # 构建 Web 产物并同步至 android/ 原生工程
+npm run test:run         # 运行单元测试与架构集成测试
+npm run dev              # 启动本地 Web 开发服务器（Mac / Windows 浏览器预览）
+npm run preview          # 预览本地构建产物并测试 PWA 离线缓存
+npm run build            # TypeScript 类型检查 + Vite 离线构建至 dist/
+npm run build:standalone # 打包全单文件自包含网页版 release/简账-PocketLedger-Standalone-v1.4.0.html
+npm run cap:sync         # 构建 Web 产物并同步至 android/ 原生工程
 ```
+
+### 3. 三种离线使用方式（全平台零服务器）
+
+1. **Android 原生版**：下载 Release APK 安装，物理零网络权限，支持系统分享打开账单。
+2. **独立单文件 HTML 版（Mac / Windows / Linux）**：运行 `npm run build:standalone` 或从 Release 下载单个 `.html` 文件，断网双击即可使用；若浏览器限制 `file://` 本地数据库，页面顶部会提示并在退出前提醒一键导出 `.json` / `.plbak` 备份（也可通过 `npx vite preview` 享受完整持久化 IndexedDB）。
+3. **纯静态离线 PWA（iOS Safari / Mac Chrome / Edge / GitHub Pages）**：仓库内置 `manifest.webmanifest`、`sw.js` 与 `.github/workflows/pages.yml`，可「添加到主屏幕 / 安装为桌面应用」，首次加载后彻底离线运行。
 
 > 若希望端到端验证本地真实账单目录，可设置环境变量运行集成测试：
 > `POCKET_LEDGER_BILLS_DIR=/path/to/statements npm run test:run`
 
-### 3. 构建 Android APK
+### 4. 构建 Android APK
 
 ```bash
 cd android

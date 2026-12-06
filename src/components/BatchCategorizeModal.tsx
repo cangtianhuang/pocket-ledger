@@ -45,18 +45,18 @@ export function BatchCategorizeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 backdrop-blur-[1px]">
-      <div className="w-full max-w-lg bg-white rounded-t-3xl shadow-2xl max-h-[88vh] flex flex-col safe-pb animate-sheet-up">
-        <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mt-2.5" />
+    <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-900/45 backdrop-blur-[1px] md:p-4">
+      <div className="w-full max-w-lg bg-white rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[88vh] flex flex-col safe-pb animate-sheet-up">
+        <div className="md:hidden w-10 h-1 bg-slate-200 rounded-full mx-auto mt-2.5" />
         <div className="flex items-center justify-between px-5 pt-3 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Sparkles size={18} className="text-amber-600" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
-                待归类商户批量整理（{groups.length} 组）
+                批量归类商户（{groups.length} 组）
               </h3>
               <p className="text-[11px] text-slate-400">
-                轻触下方分类即可一次性归类历史流水并存为规则
+                选择分类后将同步更新同商户历史记录并保存为规则
               </p>
             </div>
           </div>
@@ -76,7 +76,7 @@ export function BatchCategorizeModal({
               <div className="w-11 h-11 rounded-full bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
                 <Check size={22} />
               </div>
-              <div className="text-sm font-medium text-slate-700">全部商户已归类完毕</div>
+              <div className="text-sm font-medium text-slate-700">暂无待归类商户</div>
             </div>
           ) : (
             groups.map((grp) => {

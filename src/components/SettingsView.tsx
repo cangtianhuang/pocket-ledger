@@ -281,12 +281,14 @@ export function SettingsView({
   };
 
   return (
-    <div className="pb-24 animate-fade-in">
-      <div className="bg-white border-b border-slate-200/80 px-4 pt-3 pb-4 safe-pt">
-        <h1 className="text-lg font-bold text-slate-900">分类规则、外观与安全备份</h1>
-        <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-          本机存储 {sourceCount} 条原始凭证 · {transactions.length} 笔统一流水
-        </p>
+    <div className="pb-24 md:pb-8 animate-fade-in">
+      <div className="bg-white border-b border-slate-200/80 px-4 md:px-5 pt-3 pb-4 safe-pt md:pt-4 md:rounded-2xl md:border">
+        <h1 className="text-lg font-bold text-slate-900">偏好与数据</h1>
+        {(sourceCount > 0 || transactions.length > 0) && (
+          <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+            已收纳 {sourceCount} 条原始凭证 · 整理为 {transactions.length} 笔账目
+          </p>
+        )}
       </div>
 
       <div className="p-4 space-y-4">
@@ -305,7 +307,7 @@ export function SettingsView({
               ) : (
                 <Sun size={16} className="text-amber-500" />
               )}
-              外观主题与隐私锁
+              界面与隐私锁
             </div>
             <div className="inline-flex bg-slate-100 p-0.5 rounded-xl text-[11px] font-medium">
               {[
@@ -337,9 +339,9 @@ export function SettingsView({
               <div className="flex items-center gap-2">
                 <Lock size={14} className="text-teal-700 dark:text-teal-400" />
                 <div>
-                  <div className="font-medium text-slate-800">启动验证 / 应用隐私锁</div>
+                  <div className="font-medium text-slate-800">打开账本前验证身份</div>
                   <div className="text-[11px] text-slate-400">
-                    打开账本前验证 4~6 位 PIN 码或手机锁屏生物识别
+                    支持 4~6 位 PIN 码或系统生物识别
                   </div>
                 </div>
               </div>
@@ -411,10 +413,10 @@ export function SettingsView({
         <div className="bg-white rounded-2xl border border-slate-200/75 p-4 space-y-3 shadow-2xs">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
             <ShieldCheck size={17} className="text-teal-700 dark:text-teal-400" />
-            AES-256 加密备份与 Excel 导出
+            备份与导出
           </div>
           <p className="text-xs text-slate-500 leading-relaxed">
-            填写备份口令即可导出零网络依赖的 <strong>AES-256-GCM 加密备份 (.plbak)</strong>；留空则导出明文 `.json` 备份。
+            填入口令即生成 <strong>AES-256 加密包（.plbak）</strong>，留空则导出普通 `.json` 备份。
           </p>
 
           <input
@@ -501,7 +503,7 @@ export function SettingsView({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
               <Sparkles size={16} className="text-amber-500" />
-              自定义分类（自动匹配图标）
+              自定义分类
             </div>
             <span className="text-[11px] text-slate-400">已新增 {customCategories.length} 个</span>
           </div>
@@ -535,20 +537,13 @@ export function SettingsView({
                     <option value="income">收入</option>
                   </select>
                 </div>
-                <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
-                  <span>
-                    {newCatName.trim()
-                      ? manualIconOverride
-                        ? '已手动调整图标'
-                        : '已根据名称自动匹配推荐图标'
-                      : '输入名称即可自动推荐图标'}
-                  </span>
+                <div className="flex items-center justify-end text-[10px] px-0.5">
                   <button
                     type="button"
                     onClick={() => setShowIconGrid((v) => !v)}
                     className="text-teal-700 dark:text-teal-400 font-medium"
                   >
-                    {showIconGrid ? '收起图标库' : '换图标/换色'}
+                    {showIconGrid ? '收起图标' : '更换图标'}
                   </button>
                 </div>
               </div>
@@ -837,7 +832,7 @@ export function SettingsView({
               onClick={() => setConfirmClearStep(1)}
               className="w-full py-2.5 rounded-xl border border-rose-200 text-rose-600 text-xs font-medium"
             >
-              清空本机全部账单与规则数据
+              清空全部账单与规则
             </button>
           ) : (
             <div className="space-y-2">

@@ -167,9 +167,9 @@ export function TransactionSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px]">
-      <div className="w-full max-w-lg bg-white rounded-t-3xl shadow-2xl max-h-[92vh] flex flex-col safe-pb animate-sheet-up">
-        <div className="w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mt-2.5" />
+    <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-900/50 backdrop-blur-[1px] md:p-4">
+      <div className="w-full max-w-lg bg-white rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col safe-pb animate-sheet-up">
+        <div className="md:hidden w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mt-2.5" />
 
         <div className="flex items-center justify-between px-5 pt-3 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-3 min-w-0">
@@ -250,7 +250,7 @@ export function TransactionSheet({
               >
                 <span className="inline-flex items-center gap-1">
                   <Link2 size={12} />
-                  对账溯源（
+                  来源明细（
                   {tx.sources.map((s) => getSourceMeta(s).name).join(' + ')}）
                 </span>
                 <ChevronDown
@@ -267,7 +267,7 @@ export function TransactionSheet({
                   <div>
                     合并模式：
                     {tx.mergeKind === '3tier'
-                      ? '三层跨平台合并'
+                      ? '多渠道自动合并'
                       : tx.mergeKind === 'n_to_1'
                         ? '多笔合并支付'
                         : tx.mergeKind === '1to1'
@@ -293,7 +293,7 @@ export function TransactionSheet({
                 <div className="flex items-center justify-between text-xs">
                   <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
                     <CalendarRange size={14} className="text-teal-700 dark:text-teal-400" />
-                    按月分摊成本（权责发生制）
+                    按月分摊
                   </span>
                   {amortizeMonths >= 2 && (
                     <span className="text-[11px] text-teal-700 dark:text-teal-400 font-semibold tabular-nums">

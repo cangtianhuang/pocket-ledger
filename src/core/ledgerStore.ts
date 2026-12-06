@@ -1,6 +1,6 @@
 import { mergeAllCategories } from './categories';
 import { classifyTransaction } from './categorizer';
-import { db, type PocketLedgerDB } from './db';
+import { createInMemoryDb, db, type PocketLedgerDB } from './db';
 import { reconcileLedger, type ReconcileStats } from './merger';
 import { formatDateTime } from './money';
 import {
@@ -50,6 +50,7 @@ export interface LedgerSnapshot {
   availableMonths: string[];
   existingAccounts: string[];
   shouldRemindBackup: boolean;
+  storageMode: 'persistent' | 'ephemeral_file';
 }
 
 export type ImportFileOutcome =
@@ -115,18 +116,38 @@ export function createLedgerStore(
   targetDb: PocketLedgerDB = db,
   parserRegistry: ParserRegistry = DEFAULT_PARSER_REGISTRY
 ) {
+  let activeDb: PocketLedgerDB = targetDb;
+  let storageMode: 'persistent' | 'ephemeral_file' = 'persistent';
+  let dbReadyPromise: Promise<void> | null = null;
+
+  async function ensureDb(): Promise<void> {
+    if (!dbReadyPromise) {
+      dbReadyPromise = (async () => {
+        try {
+          if (typeof targetDb.open === 'function') {
+            await targetDb.open();
+          }
+        } catch {
+          activeDb = createInMemoryDb();
+          storageMode = 'ephemeral_file';
+        }
+      })();
+    }
+    await dbReadyPromise;
+  }
+
   async function bumpChangesSinceBackup(delta = 1): Promise<void> {
-    const prev = await targetDb.appMeta.get('changesSinceBackup');
+    const prev = await activeDb.appMeta.get('changesSinceBackup');
     const next = (prev ? Number(prev.value) || 0 : 0) + delta;
-    await targetDb.appMeta.put({ key: 'changesSinceBackup', value: String(next) });
+    await activeDb.appMeta.put({ key: 'changesSinceBackup', value: String(next) });
   }
 
   async function applyReconcile(): Promise<ReconcileStats> {
     const [allSources, existingTxs, rules, overrides] = await Promise.all([
-      targetDb.sourceRecords.toArray(),
-      targetDb.transactions.toArray(),
-      targetDb.rules.toArray(),
-      targetDb.txOverrides.toArray(),
+      activeDb.sourceRecords.toArray(),
+      activeDb.transactions.toArray(),
+      activeDb.rules.toArray(),
+      activeDb.txOverrides.toArray(),
     ]);
 
     const overrideMap = new Map(overrides.map((o) => [o.id, o]));
@@ -143,17 +164,17 @@ export function createLedgerStore(
       }
     }
     if (migratedOverrides.length > 0) {
-      await targetDb.txOverrides.bulkPut(migratedOverrides);
+      await activeDb.txOverrides.bulkPut(migratedOverrides);
     }
 
     const result = reconcileLedger(allSources, rules, Array.from(overrideMap.values()));
 
-    await targetDb.transaction('rw', [targetDb.transactions, targetDb.appMeta], async () => {
-      await targetDb.transactions.clear();
+    await activeDb.transaction('rw', [activeDb.transactions, activeDb.appMeta], async () => {
+      await activeDb.transactions.clear();
       if (result.transactions.length > 0) {
-        await targetDb.transactions.bulkPut(result.transactions);
+        await activeDb.transactions.bulkPut(result.transactions);
       }
-      await targetDb.appMeta.put({
+      await activeDb.appMeta.put({
         key: 'suspectPairs',
         value: JSON.stringify(result.suspectPairs),
       });
@@ -170,7 +191,7 @@ export function createLedgerStore(
     const importedAt = formatDateTime(new Date());
 
     const existingFingerprints = new Set(
-      (await targetDb.sourceRecords.toCollection().primaryKeys()) as string[]
+      (await activeDb.sourceRecords.toCollection().primaryKeys()) as string[]
     );
 
     const toInsert: SourceRecord[] = [];
@@ -187,7 +208,7 @@ export function createLedgerStore(
     }
 
     if (toInsert.length > 0) {
-      await targetDb.sourceRecords.bulkPut(toInsert);
+      await activeDb.sourceRecords.bulkPut(toInsert);
       await bumpChangesSinceBackup(toInsert.length);
     }
 
@@ -206,7 +227,7 @@ export function createLedgerStore(
       refundLinkedCount: reconciled.refundLinkedCount,
     };
 
-    await targetDb.batches.put(batch);
+    await activeDb.batches.put(batch);
     return batch;
   }
 
@@ -243,42 +264,42 @@ export function createLedgerStore(
     const txOverrides = Array.isArray(parsed.txOverrides) ? parsed.txOverrides : [];
     const appMeta = Array.isArray(parsed.appMeta) ? parsed.appMeta : [];
 
-    await targetDb.transaction(
+    await activeDb.transaction(
       'rw',
       [
-        targetDb.sourceRecords,
-        targetDb.transactions,
-        targetDb.rules,
-        targetDb.batches,
-        targetDb.txOverrides,
-        targetDb.appMeta,
+        activeDb.sourceRecords,
+        activeDb.transactions,
+        activeDb.rules,
+        activeDb.batches,
+        activeDb.txOverrides,
+        activeDb.appMeta,
       ],
       async () => {
         if (mode === 'replace') {
           await Promise.all([
-            targetDb.sourceRecords.clear(),
-            targetDb.transactions.clear(),
-            targetDb.rules.clear(),
-            targetDb.batches.clear(),
-            targetDb.txOverrides.clear(),
-            targetDb.appMeta.clear(),
+            activeDb.sourceRecords.clear(),
+            activeDb.transactions.clear(),
+            activeDb.rules.clear(),
+            activeDb.batches.clear(),
+            activeDb.txOverrides.clear(),
+            activeDb.appMeta.clear(),
           ]);
-          if (sourceRecords.length > 0) await targetDb.sourceRecords.bulkPut(sourceRecords);
-          if (transactions.length > 0) await targetDb.transactions.bulkPut(transactions);
-          if (rules.length > 0) await targetDb.rules.bulkPut(rules);
-          if (batches.length > 0) await targetDb.batches.bulkPut(batches);
-          if (txOverrides.length > 0) await targetDb.txOverrides.bulkPut(txOverrides);
-          if (appMeta.length > 0) await targetDb.appMeta.bulkPut(appMeta);
+          if (sourceRecords.length > 0) await activeDb.sourceRecords.bulkPut(sourceRecords);
+          if (transactions.length > 0) await activeDb.transactions.bulkPut(transactions);
+          if (rules.length > 0) await activeDb.rules.bulkPut(rules);
+          if (batches.length > 0) await activeDb.batches.bulkPut(batches);
+          if (txOverrides.length > 0) await activeDb.txOverrides.bulkPut(txOverrides);
+          if (appMeta.length > 0) await activeDb.appMeta.bulkPut(appMeta);
           return;
         }
 
-        if (sourceRecords.length > 0) await targetDb.sourceRecords.bulkPut(sourceRecords);
-        if (transactions.length > 0) await targetDb.transactions.bulkPut(transactions);
-        if (rules.length > 0) await targetDb.rules.bulkPut(rules);
-        if (batches.length > 0) await targetDb.batches.bulkPut(batches);
+        if (sourceRecords.length > 0) await activeDb.sourceRecords.bulkPut(sourceRecords);
+        if (transactions.length > 0) await activeDb.transactions.bulkPut(transactions);
+        if (rules.length > 0) await activeDb.rules.bulkPut(rules);
+        if (batches.length > 0) await activeDb.batches.bulkPut(batches);
 
         if (txOverrides.length > 0) {
-          const existingOvs = await targetDb.txOverrides.toArray();
+          const existingOvs = await activeDb.txOverrides.toArray();
           const existingMap = new Map(existingOvs.map((o) => [o.id, o]));
           const mergedOvs: TxOverride[] = txOverrides.map((incoming) => {
             const prev = existingMap.get(incoming.id);
@@ -307,15 +328,15 @@ export function createLedgerStore(
               dismissedSuspectKeys: dismissed.length > 0 ? dismissed : undefined,
             };
           });
-          await targetDb.txOverrides.bulkPut(mergedOvs);
+          await activeDb.txOverrides.bulkPut(mergedOvs);
         }
 
         if (appMeta.length > 0) {
-          const existingMeta = await targetDb.appMeta.toArray();
+          const existingMeta = await activeDb.appMeta.toArray();
           const existingKeys = new Set(existingMeta.map((m) => m.key));
           const missingMeta = appMeta.filter((m) => !existingKeys.has(m.key));
           if (missingMeta.length > 0) {
-            await targetDb.appMeta.bulkPut(missingMeta);
+            await activeDb.appMeta.bulkPut(missingMeta);
           }
         }
       }
@@ -325,7 +346,7 @@ export function createLedgerStore(
     return { records: sourceRecords.length, rules: rules.length };
   }
 
-  return {
+  const rawStore = {
     async getSnapshot(): Promise<LedgerSnapshot> {
       const [
         transactions,
@@ -340,17 +361,17 @@ export function createLedgerStore(
         lastBackupEntry,
         changesEntry,
       ] = await Promise.all([
-        targetDb.transactions.toArray(),
-        targetDb.sourceRecords.toArray(),
-        targetDb.rules.toArray(),
-        targetDb.batches.toArray(),
-        targetDb.appMeta.get('suspectPairs'),
-        targetDb.appMeta.get('budgetSettings'),
-        targetDb.appMeta.get('customCategories'),
-        targetDb.appMeta.get('themeMode'),
-        targetDb.appMeta.get('securitySettings'),
-        targetDb.appMeta.get('lastBackupAt'),
-        targetDb.appMeta.get('changesSinceBackup'),
+        activeDb.transactions.toArray(),
+        activeDb.sourceRecords.toArray(),
+        activeDb.rules.toArray(),
+        activeDb.batches.toArray(),
+        activeDb.appMeta.get('suspectPairs'),
+        activeDb.appMeta.get('budgetSettings'),
+        activeDb.appMeta.get('customCategories'),
+        activeDb.appMeta.get('themeMode'),
+        activeDb.appMeta.get('securitySettings'),
+        activeDb.appMeta.get('lastBackupAt'),
+        activeDb.appMeta.get('changesSinceBackup'),
       ]);
 
       transactions.sort((a, b) => b.datetime.localeCompare(a.datetime));
@@ -403,6 +424,7 @@ export function createLedgerStore(
         existingAccounts: Array.from(accountSet),
         shouldRemindBackup:
           changesSinceBackup >= 20 || (sourceRecords.length > 0 && daysSinceBackup >= 30),
+        storageMode,
       };
     },
 
@@ -448,17 +470,17 @@ export function createLedgerStore(
     },
 
     async undoBatch(batchId: string): Promise<void> {
-      await targetDb.transaction(
+      await activeDb.transaction(
         'rw',
-        [targetDb.sourceRecords, targetDb.batches, targetDb.txOverrides],
+        [activeDb.sourceRecords, activeDb.batches, activeDb.txOverrides],
         async () => {
-          await targetDb.sourceRecords.where('batchId').equals(batchId).delete();
-          await targetDb.batches.delete(batchId);
+          await activeDb.sourceRecords.where('batchId').equals(batchId).delete();
+          await activeDb.batches.delete(batchId);
 
           const remainingFps = new Set(
-            (await targetDb.sourceRecords.toCollection().primaryKeys()) as string[]
+            (await activeDb.sourceRecords.toCollection().primaryKeys()) as string[]
           );
-          const allOvs = await targetDb.txOverrides.toArray();
+          const allOvs = await activeDb.txOverrides.toArray();
           const deleteIds: string[] = [];
           const updatedOvs: TxOverride[] = [];
           for (const ov of allOvs) {
@@ -478,8 +500,8 @@ export function createLedgerStore(
             }
             if (changed) updatedOvs.push(copy);
           }
-          if (deleteIds.length > 0) await targetDb.txOverrides.bulkDelete(deleteIds);
-          if (updatedOvs.length > 0) await targetDb.txOverrides.bulkPut(updatedOvs);
+          if (deleteIds.length > 0) await activeDb.txOverrides.bulkDelete(deleteIds);
+          if (updatedOvs.length > 0) await activeDb.txOverrides.bulkPut(updatedOvs);
         }
       );
       await applyReconcile();
@@ -516,10 +538,10 @@ export function createLedgerStore(
         ruleKeyword?: string;
       }
     ): Promise<void> {
-      const tx = await targetDb.transactions.get(txId);
+      const tx = await activeDb.transactions.get(txId);
       if (!tx) return;
 
-      const existingOv = (await targetDb.txOverrides.get(tx.primaryFingerprint)) ?? {
+      const existingOv = (await activeDb.txOverrides.get(tx.primaryFingerprint)) ?? {
         id: tx.primaryFingerprint,
       };
       const didChangeCat = updates.categoryChanged ?? updates.categoryId !== tx.categoryId;
@@ -567,7 +589,7 @@ export function createLedgerStore(
               ? updates.manualOffsetTargetId
               : existingOv.manualOffsetTargetId,
       };
-      await targetDb.txOverrides.put(nextOv);
+      await activeDb.txOverrides.put(nextOv);
 
       if (
         updates.rememberRule &&
@@ -578,18 +600,18 @@ export function createLedgerStore(
         const effectiveDir: 'expense' | 'income' =
           tx.direction === 'income' ? 'income' : 'expense';
 
-        const existingRule = await targetDb.rules
+        const existingRule = await activeDb.rules
           .filter((r) => r.keyword.toLowerCase() === keyword.toLowerCase())
           .first();
 
         if (existingRule) {
-          await targetDb.rules.update(existingRule.id, {
+          await activeDb.rules.update(existingRule.id, {
             categoryId: updates.categoryId,
             direction: effectiveDir,
             enabled: true,
           });
         } else {
-          await targetDb.rules.put({
+          await activeDb.rules.put({
             id: makeId('rule'),
             keyword,
             matchType: 'contains',
@@ -615,7 +637,7 @@ export function createLedgerStore(
       const finalReimbursable = Boolean(nextReimbursable || finalUserTags.includes('待报销'));
 
       if (nextManualCategoryId) {
-        await targetDb.transactions.update(txId, {
+        await activeDb.transactions.update(txId, {
           categoryId: nextManualCategoryId,
           manualCategoryId: nextManualCategoryId,
           categoryOrigin: 'manual',
@@ -626,7 +648,7 @@ export function createLedgerStore(
           reimbursable: finalReimbursable,
         });
       } else {
-        const allRules = await targetDb.rules.toArray();
+        const allRules = await activeDb.rules.toArray();
         const res = classifyTransaction(
           {
             direction: tx.direction,
@@ -637,7 +659,7 @@ export function createLedgerStore(
           },
           allRules
         );
-        await targetDb.transactions.update(txId, {
+        await activeDb.transactions.update(txId, {
           categoryId: res.categoryId,
           manualCategoryId: undefined,
           categoryOrigin: res.categoryOrigin,
@@ -656,12 +678,12 @@ export function createLedgerStore(
       const tag = rawTag.trim().replace(/^#/, '');
       if (!tag || txIds.length === 0) return;
 
-      const txs = await targetDb.transactions.bulkGet(txIds);
+      const txs = await activeDb.transactions.bulkGet(txIds);
       const ovIds: string[] = [];
       for (const tx of txs) {
         if (tx) ovIds.push(tx.primaryFingerprint);
       }
-      const existingOvs = await targetDb.txOverrides.bulkGet(ovIds);
+      const existingOvs = await activeDb.txOverrides.bulkGet(ovIds);
       const toPut: TxOverride[] = [];
 
       for (let i = 0; i < ovIds.length; i++) {
@@ -675,7 +697,7 @@ export function createLedgerStore(
         });
       }
       if (toPut.length > 0) {
-        await targetDb.txOverrides.bulkPut(toPut);
+        await activeDb.txOverrides.bulkPut(toPut);
         await applyReconcile();
       }
     },
@@ -684,19 +706,19 @@ export function createLedgerStore(
       merchant: string,
       isFixedLarge: boolean
     ): Promise<void> {
-      const txs = await targetDb.transactions.toArray();
+      const txs = await activeDb.transactions.toArray();
       const targets = txs.filter(
         (t) => t.direction === 'expense' && t.merchant === merchant
       );
       if (targets.length === 0) return;
-      const ovs = await targetDb.txOverrides.bulkGet(
+      const ovs = await activeDb.txOverrides.bulkGet(
         targets.map((t) => t.primaryFingerprint)
       );
       const toPut: TxOverride[] = targets.map((t, idx) => ({
         ...(ovs[idx] ?? { id: t.primaryFingerprint }),
         isFixedLarge,
       }));
-      await targetDb.txOverrides.bulkPut(toPut);
+      await activeDb.txOverrides.bulkPut(toPut);
       await applyReconcile();
     },
 
@@ -708,18 +730,18 @@ export function createLedgerStore(
       const kw = merchant.trim();
       if (!kw) return;
 
-      const existingRule = await targetDb.rules
+      const existingRule = await activeDb.rules
         .filter((r) => r.keyword.toLowerCase() === kw.toLowerCase())
         .first();
 
       if (existingRule) {
-        await targetDb.rules.update(existingRule.id, {
+        await activeDb.rules.update(existingRule.id, {
           categoryId,
           direction,
           enabled: true,
         });
       } else {
-        await targetDb.rules.put({
+        await activeDb.rules.put({
           id: makeId('rule'),
           keyword: kw,
           matchType: 'contains',
@@ -737,8 +759,8 @@ export function createLedgerStore(
     async mergeTransactions(keepTxId: string, absorbTxId: string): Promise<void> {
       if (keepTxId === absorbTxId) return;
       const [keepTx, absorbTx] = await Promise.all([
-        targetDb.transactions.get(keepTxId),
-        targetDb.transactions.get(absorbTxId),
+        activeDb.transactions.get(keepTxId),
+        activeDb.transactions.get(absorbTxId),
       ]);
 
       const keepIsStandaloneBank =
@@ -755,18 +777,18 @@ export function createLedgerStore(
       const finalAbsorbId =
         keepIsStandaloneBank && !absorbIsStandaloneBank ? keepTxId : absorbTxId;
 
-      const existing = (await targetDb.txOverrides.get(finalAbsorbId)) ?? {
+      const existing = (await activeDb.txOverrides.get(finalAbsorbId)) ?? {
         id: finalAbsorbId,
       };
-      await targetDb.txOverrides.put({ ...existing, manualMergeTargetId: finalKeepId });
+      await activeDb.txOverrides.put({ ...existing, manualMergeTargetId: finalKeepId });
       await applyReconcile();
     },
 
     async unmergeTransaction(txId: string): Promise<void> {
-      const tx = await targetDb.transactions.get(txId);
+      const tx = await activeDb.transactions.get(txId);
       if (!tx) return;
       const fpSet = new Set([txId, ...tx.sourceFingerprints]);
-      const allOvs = await targetDb.txOverrides.toArray();
+      const allOvs = await activeDb.txOverrides.toArray();
       const modified: TxOverride[] = [];
       for (const ov of allOvs) {
         if (
@@ -779,18 +801,18 @@ export function createLedgerStore(
         }
       }
       if (modified.length > 0) {
-        await targetDb.txOverrides.bulkPut(modified);
+        await activeDb.txOverrides.bulkPut(modified);
         await applyReconcile();
       }
     },
 
     async dismissSuspect(pairId: string, walletTxId: string): Promise<void> {
-      const existing = (await targetDb.txOverrides.get(walletTxId)) ?? {
+      const existing = (await activeDb.txOverrides.get(walletTxId)) ?? {
         id: walletTxId,
       };
       const keys = new Set(existing.dismissedSuspectKeys ?? []);
       keys.add(pairId);
-      await targetDb.txOverrides.put({
+      await activeDb.txOverrides.put({
         ...existing,
         dismissedSuspectKeys: Array.from(keys),
       });
@@ -831,8 +853,8 @@ export function createLedgerStore(
         rawSummary: `${input.merchant} | ${input.description}`,
       };
 
-      await targetDb.sourceRecords.put(src);
-      await targetDb.txOverrides.put({
+      await activeDb.sourceRecords.put(src);
+      await activeDb.txOverrides.put({
         id: fingerprint,
         manualCategoryId: input.categoryId,
         note: input.note?.trim() ?? '',
@@ -842,14 +864,14 @@ export function createLedgerStore(
     },
 
     async deleteManualEntry(txId: string): Promise<void> {
-      const src = await targetDb.sourceRecords.get(txId);
+      const src = await activeDb.sourceRecords.get(txId);
       if (!src || src.source !== 'manual') return;
-      await targetDb.transaction(
+      await activeDb.transaction(
         'rw',
-        [targetDb.sourceRecords, targetDb.txOverrides],
+        [activeDb.sourceRecords, activeDb.txOverrides],
         async () => {
-          await targetDb.sourceRecords.delete(txId);
-          await targetDb.txOverrides.delete(txId);
+          await activeDb.sourceRecords.delete(txId);
+          await activeDb.txOverrides.delete(txId);
         }
       );
       await bumpChangesSinceBackup(1);
@@ -857,23 +879,23 @@ export function createLedgerStore(
     },
 
     async saveCustomCategory(cat: CategoryDef): Promise<void> {
-      const entry = await targetDb.appMeta.get('customCategories');
+      const entry = await activeDb.appMeta.get('customCategories');
       const list = parseJsonMeta<CategoryDef[]>(entry, []);
       const idx = list.findIndex((c) => c.id === cat.id);
       const cleanCat: CategoryDef = { ...cat, isCustom: true };
       const next =
         idx >= 0 ? list.map((c, i) => (i === idx ? cleanCat : c)) : [...list, cleanCat];
-      await targetDb.appMeta.put({
+      await activeDb.appMeta.put({
         key: 'customCategories',
         value: JSON.stringify(next),
       });
     },
 
     async deleteCustomCategory(categoryId: string): Promise<void> {
-      const entry = await targetDb.appMeta.get('customCategories');
+      const entry = await activeDb.appMeta.get('customCategories');
       const list = parseJsonMeta<CategoryDef[]>(entry, []);
       const next = list.filter((c) => c.id !== categoryId);
-      await targetDb.appMeta.put({
+      await activeDb.appMeta.put({
         key: 'customCategories',
         value: JSON.stringify(next),
       });
@@ -883,8 +905,8 @@ export function createLedgerStore(
           ? 'other_income'
           : 'other_expense';
       const [ovs, rules] = await Promise.all([
-        targetDb.txOverrides.toArray(),
-        targetDb.rules.toArray(),
+        activeDb.txOverrides.toArray(),
+        activeDb.rules.toArray(),
       ]);
       const ovUpdates = ovs
         .filter((o) => o.manualCategoryId === categoryId)
@@ -892,30 +914,30 @@ export function createLedgerStore(
       const ruleUpdates = rules
         .filter((r) => r.categoryId === categoryId)
         .map((r) => ({ ...r, categoryId: fallbackCat }));
-      if (ovUpdates.length > 0) await targetDb.txOverrides.bulkPut(ovUpdates);
-      if (ruleUpdates.length > 0) await targetDb.rules.bulkPut(ruleUpdates);
+      if (ovUpdates.length > 0) await activeDb.txOverrides.bulkPut(ovUpdates);
+      if (ruleUpdates.length > 0) await activeDb.rules.bulkPut(ruleUpdates);
       await applyReconcile();
     },
 
     async saveRule(rule: CategoryRule): Promise<void> {
-      await targetDb.rules.put(rule);
+      await activeDb.rules.put(rule);
       await applyReconcile();
     },
 
     async deleteRule(ruleId: string): Promise<void> {
-      await targetDb.rules.delete(ruleId);
+      await activeDb.rules.delete(ruleId);
       await applyReconcile();
     },
 
     async saveBudget(settings: BudgetSettings): Promise<void> {
-      await targetDb.appMeta.put({
+      await activeDb.appMeta.put({
         key: 'budgetSettings',
         value: JSON.stringify(settings),
       });
     },
 
     async saveThemeMode(mode: ThemeMode): Promise<void> {
-      await targetDb.appMeta.put({ key: 'themeMode', value: mode });
+      await activeDb.appMeta.put({ key: 'themeMode', value: mode });
       try {
         localStorage?.setItem('pl_theme', mode);
       } catch {
@@ -924,7 +946,7 @@ export function createLedgerStore(
     },
 
     async saveSecuritySettings(settings: SecuritySettings): Promise<void> {
-      await targetDb.appMeta.put({
+      await activeDb.appMeta.put({
         key: 'securitySettings',
         value: JSON.stringify(settings),
       });
@@ -933,12 +955,12 @@ export function createLedgerStore(
     async exportBackupJson(password?: string): Promise<string> {
       const [sourceRecords, transactions, rules, batches, txOverrides, appMeta] =
         await Promise.all([
-          targetDb.sourceRecords.toArray(),
-          targetDb.transactions.toArray(),
-          targetDb.rules.toArray(),
-          targetDb.batches.toArray(),
-          targetDb.txOverrides.toArray(),
-          targetDb.appMeta.toArray(),
+          activeDb.sourceRecords.toArray(),
+          activeDb.transactions.toArray(),
+          activeDb.rules.toArray(),
+          activeDb.batches.toArray(),
+          activeDb.txOverrides.toArray(),
+          activeDb.appMeta.toArray(),
         ]);
 
       const payload: LedgerBackupPayload = {
@@ -961,36 +983,46 @@ export function createLedgerStore(
     restoreBackup,
 
     async markBackupCompleted(): Promise<void> {
-      await targetDb.appMeta.bulkPut([
+      await activeDb.appMeta.bulkPut([
         { key: 'lastBackupAt', value: new Date().toISOString() },
         { key: 'changesSinceBackup', value: '0' },
       ]);
     },
 
     async clearAll(): Promise<void> {
-      await targetDb.transaction(
+      await activeDb.transaction(
         'rw',
         [
-          targetDb.sourceRecords,
-          targetDb.transactions,
-          targetDb.rules,
-          targetDb.batches,
-          targetDb.txOverrides,
-          targetDb.appMeta,
+          activeDb.sourceRecords,
+          activeDb.transactions,
+          activeDb.rules,
+          activeDb.batches,
+          activeDb.txOverrides,
+          activeDb.appMeta,
         ],
         async () => {
           await Promise.all([
-            targetDb.sourceRecords.clear(),
-            targetDb.transactions.clear(),
-            targetDb.rules.clear(),
-            targetDb.batches.clear(),
-            targetDb.txOverrides.clear(),
-            targetDb.appMeta.clear(),
+            activeDb.sourceRecords.clear(),
+            activeDb.transactions.clear(),
+            activeDb.rules.clear(),
+            activeDb.batches.clear(),
+            activeDb.txOverrides.clear(),
+            activeDb.appMeta.clear(),
           ]);
         }
       );
     },
   };
+
+  return Object.fromEntries(
+    Object.entries(rawStore).map(([key, fn]) => [
+      key,
+      async (...args: unknown[]) => {
+        await ensureDb();
+        return (fn as (...a: unknown[]) => unknown)(...args);
+      },
+    ])
+  ) as typeof rawStore;
 }
 
 export type LedgerStore = ReturnType<typeof createLedgerStore>;

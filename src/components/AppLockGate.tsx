@@ -95,7 +95,7 @@ export function AppLockGate({
           <div className="text-xl font-bold tracking-tight">简账已锁定</div>
           <div className="text-xs text-slate-400 mt-1 flex items-center justify-center gap-1">
             <ShieldCheck size={13} className="text-teal-400" />
-            本地隐私保护 · 请输入 4~6 位 PIN 码
+            请输入 PIN 码解锁
           </div>
         </div>
 

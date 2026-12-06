@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   ChevronRight,
@@ -42,6 +42,7 @@ export function StatsView({
   allCategories = CATEGORIES,
   selectedMonth,
   availableMonths,
+  externalSubTab,
   onSelectMonth,
   onSelectTx,
   onSaveBudgetSettings,
@@ -53,12 +54,19 @@ export function StatsView({
   allCategories?: CategoryDef[];
   selectedMonth: string;
   availableMonths: string[];
+  externalSubTab?: { tab: StatsSubTab; seq: number } | null;
   onSelectMonth: (m: string) => void;
   onSelectTx: (tx: Transaction) => void;
   onSaveBudgetSettings: (settings: BudgetSettings) => Promise<void>;
   onMarkMerchantFixedLarge: (merchant: string, isFixedLarge: boolean) => Promise<void>;
 }) {
   const [subTab, setSubTab] = useState<StatsSubTab>('overview');
+
+  useEffect(() => {
+    if (externalSubTab?.tab) {
+      setSubTab(externalSubTab.tab);
+    }
+  }, [externalSubTab]);
   const [accountingMode, setAccountingMode] = useState<AccountingMode>('cash');
   const [drillCategoryId, setDrillCategoryId] = useState<string | null>(null);
   const [drillTag, setDrillTag] = useState<string | null>(null);
@@ -210,17 +218,17 @@ export function StatsView({
     donutSegments.find((s) => s.categoryId === activeSliceId) ?? null;
 
   return (
-    <div className="pb-24 animate-fade-in">
+    <div className="pb-24 md:pb-8 animate-fade-in">
       {/* Header */}
-      <div className="bg-white border-b border-slate-200/80 px-4 pt-3 pb-3 safe-pt space-y-2.5">
+      <div className="bg-white border-b border-slate-200/80 px-4 md:px-5 pt-3 pb-3 safe-pt md:pt-4 md:rounded-2xl md:border space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h1 className="text-lg font-bold text-slate-900">收支统计与洞察</h1>
+          <h1 className="text-lg font-bold text-slate-900">收支统计</h1>
 
           {/* 3-Tab Switcher */}
           <div className="inline-flex bg-slate-100 p-0.5 rounded-xl text-[11px] font-medium">
             {[
-              { id: 'overview', label: '概览' },
-              { id: 'projects', label: '专项报销' },
+              { id: 'overview', label: '总览' },
+              { id: 'projects', label: '报销与标签' },
               { id: 'recurring', label: '周期订阅' },
             ].map((t) => (
               <button
@@ -261,7 +269,7 @@ export function StatsView({
                       : 'text-slate-500'
                   }`}
                 >
-                  现金流水
+                  按实际发生
                 </button>
                 <button
                   type="button"
@@ -272,7 +280,7 @@ export function StatsView({
                       : 'text-slate-500'
                   }`}
                 >
-                  按月分摊成本
+                  按月分摊
                 </button>
               </div>
 
@@ -286,7 +294,7 @@ export function StatsView({
                 }`}
               >
                 <Pin size={11} />
-                {excludeFixedLarge ? '已排除固定' : '排除固定大额'}
+                不含固定大额
               </button>
             </div>
           </>
@@ -301,7 +309,7 @@ export function StatsView({
             <div className="bg-white rounded-2xl border border-slate-200/75 p-3.5 space-y-2 shadow-2xs">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                 <TrendingUp size={14} className="text-teal-700 dark:text-teal-400" />
-                当期消费波动洞察
+                月度对比
               </div>
               <div className="space-y-1.5">
                 {insights.map((ins) => (
@@ -327,20 +335,20 @@ export function StatsView({
             <div className="bg-white rounded-2xl border border-slate-200/75 p-4 shadow-2xs">
               <div className="text-xs text-slate-400">
                 {accountingMode === 'amortized'
-                  ? '分摊后净支出'
+                  ? '分摊净支出'
                   : excludeFixedLarge
                     ? '日常净支出'
-                    : '实际净支出'}
+                    : '净支出'}
               </div>
               <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
                 {formatCents(stats.netExpense)}
               </div>
               <div className="text-[11px] text-emerald-600 mt-1 tabular-nums">
-                已冲销 {formatCents(stats.refunded)}
+                已冲抵 {formatCents(stats.refunded)}
               </div>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200/75 p-4 shadow-2xs">
-              <div className="text-xs text-slate-400">总收入</div>
+              <div className="text-xs text-slate-400">收入</div>
               <div className="text-xl font-bold text-emerald-600 tabular-nums mt-1">
                 {formatCents(stats.income)}
               </div>
@@ -353,7 +361,7 @@ export function StatsView({
           {/* Monthly Budget + Category Sub-budgets (#4) */}
           <div className="bg-white rounded-2xl border border-slate-200/75 p-4 space-y-3 shadow-2xs">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-800">月度预算与分类限额</span>
+              <span className="text-sm font-semibold text-slate-800">月度预算</span>
               <button
                 type="button"
                 onClick={() => {
@@ -427,7 +435,7 @@ export function StatsView({
             ) : (
               !editingBudget && (
                 <div className="text-xs text-slate-400">
-                  可配置月总预算，并点击下方分类的「设限额」设置分类子预算
+                  未设置月度预算
                 </div>
               )
             )}
@@ -436,12 +444,11 @@ export function StatsView({
           {/* Category Donut Chart + Ranking + Sub-budget Setting */}
           <div className="bg-white rounded-2xl border border-slate-200/75 p-4 space-y-4 shadow-2xs">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-800">分类支出构成</h2>
-              <span className="text-[11px] text-slate-400">轻触圆环高亮 · 点击行看明细</span>
+              <h2 className="text-sm font-semibold text-slate-800">支出构成</h2>
             </div>
 
             {stats.categories.length === 0 ? (
-              <div className="text-xs text-slate-400 text-center py-8">当前时段暂无支出数据</div>
+              <div className="text-xs text-slate-400 text-center py-8">当前时段暂无支出</div>
             ) : (
               <>
                 <div className="flex items-center gap-4">
@@ -694,7 +701,7 @@ export function StatsView({
 
           {stats.merchants.length > 0 && (
             <div className="bg-white rounded-2xl border border-slate-200/75 p-4 space-y-2.5 shadow-2xs">
-              <h2 className="text-sm font-semibold text-slate-800">Top 消费商户</h2>
+              <h2 className="text-sm font-semibold text-slate-800">常去商户</h2>
               {stats.merchants.map((m, i) => (
                 <div key={m.merchant} className="flex items-center justify-between text-xs gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -720,26 +727,25 @@ export function StatsView({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
                 <Receipt size={16} className="text-amber-600" />
-                待报销垫付追踪
+                待报销
               </div>
-              <span className="text-[11px] text-slate-400">详情页勾选「待报销」即纳入统计</span>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
               <div className="bg-slate-50 rounded-xl p-2.5">
-                <div className="text-[10px] text-slate-400">总垫付</div>
+                <div className="text-[10px] text-slate-400">垫付总额</div>
                 <div className="text-xs font-bold tabular-nums mt-0.5 text-slate-900">
                   {formatCents(reimbursementSummary.totalAdvanceCents)}
                 </div>
               </div>
               <div className="bg-slate-50 rounded-xl p-2.5">
-                <div className="text-[10px] text-slate-400">已核销/退款</div>
+                <div className="text-[10px] text-slate-400">已收回</div>
                 <div className="text-xs font-bold tabular-nums mt-0.5 text-emerald-600">
                   {formatCents(reimbursementSummary.reimbursedCents)}
                 </div>
               </div>
               <div className="bg-amber-50 rounded-xl p-2.5">
-                <div className="text-[10px] text-amber-700">待收回净额</div>
+                <div className="text-[10px] text-amber-700">待收回</div>
                 <div className="text-xs font-bold tabular-nums mt-0.5 text-amber-800">
                   {formatCents(reimbursementSummary.pendingCents)}
                 </div>
@@ -748,7 +754,7 @@ export function StatsView({
 
             {reimbursementSummary.pendingItems.length === 0 ? (
               <div className="text-xs text-slate-400 text-center py-4">
-                暂无未核销的垫付账单
+                暂无待报销记录
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -779,14 +785,13 @@ export function StatsView({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
                 <Hash size={16} className="text-teal-700 dark:text-teal-400" />
-                专项 #标签 账本（{tagSummaries.length}）
+                专项标签（{tagSummaries.length}）
               </div>
-              <span className="text-[11px] text-slate-400">点击标签看全部明细</span>
             </div>
 
             {tagSummaries.length === 0 ? (
               <div className="text-xs text-slate-400 text-center py-6">
-                还没有场景标签。在账单详情或账单页筛选后批量打标签（如 #旅行、#搬家）即可自动汇总。
+                暂无标签记录
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -829,20 +834,19 @@ export function StatsView({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
                 <Repeat size={16} className="text-indigo-600" />
-                周期订阅与刚性扣款雷达
+                周期订阅
               </div>
-              <span className="text-[11px] text-slate-400">自动聚类规律周期扣款</span>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-slate-50 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400">预估每月固定</div>
+                <div className="text-[11px] text-slate-400">预计月均</div>
                 <div className="text-lg font-bold tabular-nums text-slate-900 mt-0.5">
                   {formatCents(recurringSummary.totalEstimatedMonthlyCents)}
                 </div>
               </div>
               <div className="bg-slate-50 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400">折合年化成本</div>
+                <div className="text-[11px] text-slate-400">预计年化</div>
                 <div className="text-lg font-bold tabular-nums text-indigo-600 mt-0.5">
                   {formatCents(recurringSummary.totalEstimatedYearlyCents)}
                 </div>
@@ -852,7 +856,7 @@ export function StatsView({
 
           {recurringSummary.items.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200/75 p-8 text-center text-xs text-slate-400 shadow-2xs">
-              当前历史记录尚未发现规律性的包月/包年订阅或固定扣款（同商户连续 2 个以上周期或含会员续费关键词时自动识别）
+              暂未识别到周期性扣款
             </div>
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200/75 divide-y divide-slate-100 shadow-2xs">
@@ -916,9 +920,9 @@ export function StatsView({
 
       {/* Drill-down Sheet (Category or #Tag) */}
       {(drillCategoryId || drillTag) && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px]">
-          <div className="w-full max-w-lg bg-white rounded-t-3xl max-h-[82vh] flex flex-col safe-pb animate-sheet-up">
-            <div className="w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mt-2.5" />
+        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-900/50 backdrop-blur-[1px] md:p-4">
+          <div className="w-full max-w-lg bg-white rounded-t-3xl md:rounded-3xl max-h-[82vh] flex flex-col safe-pb animate-sheet-up">
+            <div className="md:hidden w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mt-2.5" />
             <div className="flex items-center justify-between px-5 pt-3 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 {drillCategoryId ? (

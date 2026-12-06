@@ -12,7 +12,12 @@ import { ManualEntryModal } from './components/ManualEntryModal';
 import { SettingsView } from './components/SettingsView';
 import { StatsView } from './components/StatsView';
 import { TransactionSheet } from './components/TransactionSheet';
-import { groupFallbackMerchants } from './core/analytics';
+import {
+  computePeriodSummary,
+  computeReimbursementSummary,
+  computeTagSummaries,
+  groupFallbackMerchants,
+} from './core/analytics';
 import { CATEGORIES } from './core/categories';
 import { saveAndShareFile } from './core/fileExport';
 import {
@@ -53,6 +58,7 @@ const EMPTY_SNAPSHOT: LedgerSnapshot = {
   availableMonths: [],
   existingAccounts: [],
   shouldRemindBackup: false,
+  storageMode: 'persistent',
 };
 
 export function App() {
@@ -64,6 +70,13 @@ export function App() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [showManual, setShowManual] = useState(false);
   const [showBatchCategorize, setShowBatchCategorize] = useState(false);
+  const [ledgerTagJump, setLedgerTagJump] = useState<{ tag: string; seq: number } | null>(null);
+  const [ledgerSuspectJump, setLedgerSuspectJump] = useState(0);
+  const [statsSubTabJump, setStatsSubTabJump] = useState<{
+    tab: 'overview' | 'projects' | 'recurring';
+    seq: number;
+  } | null>(null);
+  const [isDarkResolved, setIsDarkResolved] = useState(false);
   const [externalPendingMapping, setExternalPendingMapping] =
     useState<PendingMapping | null>(null);
   const [externalPendingBackup, setExternalPendingBackup] =
@@ -86,6 +99,7 @@ export function App() {
         snapshot.themeMode === 'dark' ||
         (snapshot.themeMode === 'system' && mq.matches);
       document.documentElement.classList.toggle('dark', dark);
+      setIsDarkResolved(dark);
     };
     apply();
     mq.addEventListener('change', apply);
@@ -198,10 +212,38 @@ export function App() {
     };
   }, [reload, checkPendingExternalFile, checkPendingShortcut]);
 
-  const hasFallbackMerchants = useMemo(
-    () => groupFallbackMerchants(snapshot.transactions).length > 0,
+  const fallbackMerchantCount = useMemo(
+    () => groupFallbackMerchants(snapshot.transactions).length,
     [snapshot.transactions]
   );
+  const hasFallbackMerchants = fallbackMerchantCount > 0;
+
+  const sidebarSummary = useMemo(
+    () =>
+      computePeriodSummary(snapshot.transactions, {
+        month: selectedMonth,
+        customCategories: snapshot.allCategories,
+      }),
+    [snapshot.transactions, selectedMonth, snapshot.allCategories]
+  );
+
+  const reimbursementSummary = useMemo(
+    () => computeReimbursementSummary(snapshot.transactions),
+    [snapshot.transactions]
+  );
+
+  const tagSummaries = useMemo(
+    () => computeTagSummaries(snapshot.transactions),
+    [snapshot.transactions]
+  );
+
+  const handleQuickBackup = useCallback(async () => {
+    const json = await ledgerStore.exportBackupJson();
+    const stamp = formatDateTime(new Date()).slice(0, 10);
+    await saveAndShareFile(`简账备份_${stamp}.json`, json, 'application/json');
+    await ledgerStore.markBackupCompleted();
+    await reload();
+  }, [reload]);
 
   useEffect(() => {
     if (
@@ -232,7 +274,65 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f7fa] text-slate-900 max-w-lg mx-auto relative">
+    <div className="min-h-screen bg-[#f5f7fa] text-slate-900 md:flex">
+      <BottomNav
+        activeTab={tab}
+        onChange={setTab}
+        onQuickAdd={() => setShowManual(true)}
+        hasImportAlert={snapshot.suspectPairs.length > 0}
+        hasLedgerAlert={hasFallbackMerchants}
+        selectedMonth={selectedMonth}
+        availableMonths={snapshot.availableMonths}
+        onSelectMonth={setSelectedMonth}
+        periodNetExpenseCents={sidebarSummary.netExpense}
+        periodIncomeCents={sidebarSummary.income}
+        periodSurplusCents={sidebarSummary.surplus}
+        monthlyBudgetCents={snapshot.budgetSettings.monthlyBudgetCents}
+        totalTxCount={snapshot.transactions.length}
+        suspectCount={snapshot.suspectPairs.length}
+        fallbackMerchantCount={fallbackMerchantCount}
+        pendingReimbursementCents={reimbursementSummary.pendingCents}
+        topTags={tagSummaries}
+        isDarkResolved={isDarkResolved}
+        lockEnabled={snapshot.securitySettings.lockEnabled}
+        onOpenSuspects={() => {
+          setTab('ledger');
+          setLedgerSuspectJump((n) => n + 1);
+        }}
+        onOpenBatchCategorize={() => setShowBatchCategorize(true)}
+        onOpenReimbursements={() => {
+          setTab('stats');
+          setStatsSubTabJump((prev) => ({ tab: 'projects', seq: (prev?.seq ?? 0) + 1 }));
+        }}
+        onOpenBudget={() => {
+          setTab('stats');
+          setStatsSubTabJump((prev) => ({ tab: 'overview', seq: (prev?.seq ?? 0) + 1 }));
+        }}
+        onSelectTag={(tag) => {
+          setTab('ledger');
+          setLedgerTagJump((prev) => ({ tag, seq: (prev?.seq ?? 0) + 1 }));
+        }}
+        onToggleTheme={async () => {
+          await ledgerStore.saveThemeMode(isDarkResolved ? 'light' : 'dark');
+          await reload();
+        }}
+        onQuickBackup={handleQuickBackup}
+        onLockNow={() => setUnlockedSession(false)}
+      />
+
+      <main className="flex-1 min-w-0 max-w-lg md:max-w-4xl w-full mx-auto relative md:px-6 md:py-5">
+        {snapshot.storageMode === 'ephemeral_file' && (
+          <div className="mx-4 mt-3 md:mx-0 md:mt-0 md:mb-3 rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-900">
+            <span>当前为单文件临时模式，关闭页面前请导出备份。</span>
+            <button
+              type="button"
+              onClick={handleQuickBackup}
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-600 text-white font-medium"
+            >
+              导出备份
+            </button>
+          </div>
+        )}
       {tab === 'ledger' && (
         <LedgerView
           transactions={snapshot.transactions}
@@ -242,6 +342,8 @@ export function App() {
           availableMonths={snapshot.availableMonths}
           suspectPairs={snapshot.suspectPairs}
           showBackupReminder={snapshot.shouldRemindBackup && !backupReminderDismissed}
+          externalTagJump={ledgerTagJump}
+          externalOpenSuspect={ledgerSuspectJump}
           onSelectMonth={setSelectedMonth}
           onSelectTx={setEditingTx}
           onOpenManual={() => setShowManual(true)}
@@ -253,13 +355,7 @@ export function App() {
           }}
           onMergeSuspect={handleMergeSuspect}
           onDismissSuspect={handleDismissSuspect}
-          onQuickBackup={async () => {
-            const json = await ledgerStore.exportBackupJson();
-            const stamp = formatDateTime(new Date()).slice(0, 10);
-            await saveAndShareFile(`简账备份_${stamp}.json`, json, 'application/json');
-            await ledgerStore.markBackupCompleted();
-            await reload();
-          }}
+          onQuickBackup={handleQuickBackup}
           onDismissBackupReminder={() => setBackupReminderDismissed(true)}
         />
       )}
@@ -287,6 +383,7 @@ export function App() {
           allCategories={snapshot.allCategories}
           selectedMonth={selectedMonth}
           availableMonths={snapshot.availableMonths}
+          externalSubTab={statsSubTabJump}
           onSelectMonth={setSelectedMonth}
           onSelectTx={setEditingTx}
           onSaveBudgetSettings={async (next) => {
@@ -312,14 +409,6 @@ export function App() {
           onDataChanged={reload}
         />
       )}
-
-      <BottomNav
-        activeTab={tab}
-        onChange={setTab}
-        onQuickAdd={() => setShowManual(true)}
-        hasImportAlert={snapshot.suspectPairs.length > 0}
-        hasLedgerAlert={hasFallbackMerchants}
-      />
 
       {editingTx && (
         <TransactionSheet
@@ -370,6 +459,7 @@ export function App() {
           }}
         />
       )}
+      </main>
     </div>
   );
 }

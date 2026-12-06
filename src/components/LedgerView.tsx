@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarRange,
@@ -9,7 +9,6 @@ import {
   Plus,
   Receipt,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   X,
@@ -40,6 +39,8 @@ export function LedgerView({
   availableMonths,
   suspectPairs,
   showBackupReminder,
+  externalTagJump,
+  externalOpenSuspect,
   onSelectMonth,
   onSelectTx,
   onOpenManual,
@@ -58,6 +59,8 @@ export function LedgerView({
   availableMonths: string[];
   suspectPairs: SuspectPair[];
   showBackupReminder: boolean;
+  externalTagJump?: { tag: string; seq: number } | null;
+  externalOpenSuspect?: number;
   onSelectMonth: (m: string) => void;
   onSelectTx: (tx: Transaction) => void;
   onOpenManual: () => void;
@@ -78,6 +81,19 @@ export function LedgerView({
   const [showSuspectPanel, setShowSuspectPanel] = useState(false);
   const [showBatchTagBox, setShowBatchTagBox] = useState(false);
   const [batchTagInput, setBatchTagInput] = useState('');
+
+  useEffect(() => {
+    if (externalTagJump?.tag) {
+      setTagFilter(externalTagJump.tag);
+      setDirFilter('active');
+    }
+  }, [externalTagJump]);
+
+  useEffect(() => {
+    if (externalOpenSuspect && externalOpenSuspect > 0) {
+      setShowSuspectPanel(true);
+    }
+  }, [externalOpenSuspect]);
 
   const summary = useMemo(
     () =>
@@ -160,22 +176,18 @@ export function LedgerView({
   };
 
   return (
-    <div className="pb-24 animate-fade-in">
+    <div className="pb-24 md:pb-8 animate-fade-in">
       {/* Fintech Hero Header */}
-      <div className="bg-gradient-to-br from-teal-800 via-teal-700 to-emerald-800 text-white px-4 pt-3 pb-5 rounded-b-3xl shadow-sm safe-pt space-y-3">
+      <div className="bg-gradient-to-br from-teal-800 via-teal-700 to-emerald-800 text-white px-4 md:px-6 pt-3 pb-5 rounded-b-3xl md:rounded-3xl shadow-sm safe-pt md:pt-5 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-base font-bold tracking-tight">简账</span>
-            <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-white/15 text-teal-50/90 font-medium">
-              <ShieldCheck size={11} />
-              纯离线本地
-            </span>
           </div>
 
           <button
             type="button"
             onClick={onOpenManual}
-            className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-full bg-white text-teal-900 shadow-xs active:scale-95 transition"
+            className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-50 text-teal-950 shadow-xs active:scale-95 transition"
           >
             <Plus size={14} strokeWidth={2.4} />
             记一笔
@@ -193,27 +205,32 @@ export function LedgerView({
 
         <div className="pt-0.5 space-y-3">
           <div>
-            <div className="text-xs text-teal-100/80">实际净支出（已自动冲销退款与AA）</div>
+            <div className="text-xs text-teal-100/80">净支出</div>
             <div className="text-[32px] leading-tight font-bold tracking-tight tabular-nums mt-0.5">
               {formatCents(summary.netExpense)}
             </div>
+            {summary.refunded > 0 && (
+              <div className="text-[11px] text-teal-100/85 mt-0.5 tabular-nums">
+                已扣减退款与冲销 {formatCents(summary.refunded)}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-3 gap-2">
             <div className="bg-white/10 backdrop-blur-xs rounded-2xl px-2.5 py-2">
-              <div className="text-[10px] text-teal-100/75">总收入</div>
+              <div className="text-[10px] text-teal-100/75">收入</div>
               <div className="text-xs font-semibold tabular-nums mt-0.5 truncate">
                 {formatCents(summary.income)}
               </div>
             </div>
             <div className="bg-white/10 backdrop-blur-xs rounded-2xl px-2.5 py-2">
-              <div className="text-[10px] text-teal-100/75">退款 / 冲销</div>
+              <div className="text-[10px] text-teal-100/75">退款冲抵</div>
               <div className="text-xs font-semibold tabular-nums mt-0.5 truncate">
                 {formatCents(summary.refunded)}
               </div>
             </div>
             <div className="bg-white/10 backdrop-blur-xs rounded-2xl px-2.5 py-2">
-              <div className="text-[10px] text-teal-100/75">跨渠道合并</div>
+              <div className="text-[10px] text-teal-100/75">合并记录</div>
               <div className="text-xs font-semibold tabular-nums mt-0.5">
                 {summary.mergedCount} 笔
               </div>
@@ -237,7 +254,7 @@ export function LedgerView({
                 }`}
               >
                 <AlertTriangle size={13} />
-                疑似立减重复 ({suspectPairs.length})
+                疑似重复 ({suspectPairs.length})
               </button>
             )}
 
@@ -248,7 +265,7 @@ export function LedgerView({
                 className="shrink-0 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200/80 active:scale-95 transition"
               >
                 <Sparkles size={13} className="text-amber-600" />
-                待整理商户 ({fallbackMerchantCount})
+                待归类商户 ({fallbackMerchantCount})
               </button>
             )}
 
@@ -260,7 +277,7 @@ export function LedgerView({
                   className="inline-flex items-center gap-1 font-medium"
                 >
                   <Download size={12} className="text-sky-700" />
-                  建议备份
+                  备份提醒
                 </button>
                 <button
                   type="button"
@@ -277,7 +294,7 @@ export function LedgerView({
           {showSuspectPanel && suspectPairs.length > 0 && (
             <div className="bg-white border border-orange-200 rounded-2xl p-3 space-y-2 text-xs shadow-2xs animate-fade-in">
               <div className="flex items-center justify-between text-orange-900 font-semibold">
-                <span>银行实扣立减差额（合并后以银行实扣为准）</span>
+                <span>疑似重复记录（合并后按银行实扣金额计入）</span>
                 <button
                   type="button"
                   onClick={() => setShowSuspectPanel(false)}
@@ -388,6 +405,16 @@ export function LedgerView({
               {chip.label}
             </button>
           ))}
+          {tagFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setTagFilter('all')}
+              className="shrink-0 inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-full font-medium bg-teal-50 text-teal-800 border border-teal-200"
+            >
+              <span>#{tagFilter}</span>
+              <X size={12} />
+            </button>
+          )}
         </div>
 
         {showMoreFilters && (
@@ -498,26 +525,31 @@ export function LedgerView({
       <div className="px-4 pt-3 space-y-3">
         {groupedByDay.length === 0 ? (
           <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-3 shadow-2xs">
-            <div className="text-sm text-slate-500">
-              {transactions.length === 0
-                ? '还没有账单记录，导入微信/支付宝/京东/美团/招行账单即可自动合并归类'
-                : '当前筛选条件下没有匹配流水'}
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-slate-800">
+                {transactions.length === 0 ? '暂无账单记录' : '无匹配记录'}
+              </div>
+              {transactions.length === 0 && (
+                <div className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
+                  支持导入微信、支付宝、京东、美团及招行账单，自动合并重复记录并扣减退款。
+                </div>
+              )}
             </div>
             {transactions.length === 0 && (
-              <div className="flex items-center justify-center gap-2">
+              <div className="flex items-center justify-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={onOpenImport}
                   className="px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-semibold"
                 >
-                  立即导入账单
+                  导入账单
                 </button>
                 <button
                   type="button"
                   onClick={onOpenManual}
                   className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold"
                 >
-                  手动记一笔
+                  记一笔
                 </button>
               </div>
             )}

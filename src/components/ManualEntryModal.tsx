@@ -86,12 +86,12 @@ export function ManualEntryModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 backdrop-blur-[1px]">
+    <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-900/45 backdrop-blur-[1px] md:p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg bg-white rounded-t-3xl shadow-2xl max-h-[92vh] flex flex-col safe-pb animate-sheet-up"
+        className="w-full max-w-lg bg-white rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col safe-pb animate-sheet-up"
       >
-        <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mt-2.5" />
+        <div className="md:hidden w-10 h-1 bg-slate-200 rounded-full mx-auto mt-2.5" />
         <div className="flex items-center justify-between px-5 pt-3 pb-3 border-b border-slate-100">
           <h3 className="font-semibold text-base text-slate-900">快速记一笔</h3>
           <button

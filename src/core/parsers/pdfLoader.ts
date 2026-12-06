@@ -18,8 +18,19 @@ export async function extractPdfPages(buffer: ArrayBuffer): Promise<PdfTextItem[
   } else {
     pdfjsLib = await import('pdfjs-dist');
     if (!workerInitialized) {
-      const { default: PdfWorker } = await import('pdfjs-dist/build/pdf.worker.min.mjs?worker');
-      pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker();
+      try {
+        if (import.meta.env.VITE_STANDALONE === 'true') {
+          const { default: StandalonePdfWorker } = await import(
+            'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline'
+          );
+          pdfjsLib.GlobalWorkerOptions.workerPort = new StandalonePdfWorker();
+        } else {
+          const { default: PdfWorker } = await import('pdfjs-dist/build/pdf.worker.min.mjs?worker');
+          pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker();
+        }
+      } catch {
+        // Fallback to main-thread fake worker if Blob/module worker is blocked (e.g. file:// origin)
+      }
       workerInitialized = true;
     }
   }

@@ -7,6 +7,7 @@ import {
   FileText,
   History,
   Lock,
+  Plus,
   Trash2,
   Upload,
   X,
@@ -31,6 +32,28 @@ export interface PendingEncryptedBackup {
   fileName: string;
   encryptedText: string;
 }
+
+const NEW_SOURCE_ISSUE_URL = (() => {
+  const params = new URLSearchParams({
+    title: '[账单适配] 希望支持 <平台/银行名称> 账单导入',
+    body: [
+      '### 1. 平台 / 银行名称',
+      '例如：拼多多 / 工商银行 / 交通银行 / 抖音商城',
+      '',
+      '### 2. 账单文件格式',
+      '- `.csv` / `.xlsx` / `.pdf`',
+      '',
+      '### 3. 脱敏表头或字段示例',
+      '⚠️ **注意隐私安全：请切勿上传包含真实姓名、卡号、交易对手或个人金额的原始账单文件！**',
+      '仅需粘贴第 1~2 行表头列名及一行造假的示例数据，例如：',
+      '```csv',
+      '交易时间,交易类型,对方名称,金额,状态',
+      '2026-12-01 12:00:00,支出,示例商户,-28.50,成功',
+      '```',
+    ].join('\n'),
+  });
+  return `https://github.com/cangtianhuang/pocket-ledger/issues/new?${params.toString()}`;
+})();
 
 export function ImportView({
   batches,
@@ -57,6 +80,7 @@ export function ImportView({
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [confirmUndoId, setConfirmUndoId] = useState<string | null>(null);
   const [statusLog, setStatusLog] = useState<
     { fileName: string; ok: boolean; message: string }[]
@@ -225,25 +249,39 @@ export function ImportView({
   const displayLogs = externalNotice ? [externalNotice, ...statusLog] : statusLog;
 
   return (
-    <div className="pb-24 animate-fade-in">
-      <div className="bg-white border-b border-slate-200/80 px-4 pt-3 pb-4 safe-pt">
-        <h1 className="text-lg font-bold text-slate-900">导入与三层对账</h1>
+    <div className="pb-24 md:pb-8 animate-fade-in">
+      <div className="bg-white border-b border-slate-200/80 px-4 md:px-5 pt-3 pb-4 safe-pt md:pt-4 md:rounded-2xl md:border">
+        <h1 className="text-lg font-bold text-slate-900">导入账单</h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          无网络权限 · 纯本机解析。支持微信/邮箱直接「打开方式 → 简账」导入。
+          支持多平台账单同时导入，重复交易将自动合并。
         </p>
       </div>
 
       <div className="p-4 space-y-4">
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-5 text-center space-y-3.5 shadow-2xs">
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            void handleFilesSelected(e.dataTransfer.files);
+          }}
+          className={`bg-white rounded-3xl border p-5 text-center space-y-3.5 shadow-2xs transition ${
+            isDragging ? 'border-teal-600 ring-2 ring-teal-500/20 bg-teal-50/30' : 'border-slate-200/80'
+          }`}
+        >
           <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-teal-50 to-emerald-50 border border-teal-200/60 text-teal-700 mx-auto flex items-center justify-center">
             <Upload size={24} />
           </div>
           <div>
             <div className="text-sm font-semibold text-slate-900">
-              从手机 Download 目录选取账单或备份文件
+              拖拽文件至此，或点击选择
             </div>
             <div className="text-xs text-slate-400 mt-1">
-              支持微信、支付宝、京东、美团、招行 PDF 及 `.json` / 加密 `.plbak` 备份
+              支持 .xlsx / .csv / .pdf 账单，以及 .json / .plbak 备份
             </div>
           </div>
 
@@ -260,11 +298,11 @@ export function ImportView({
             onClick={() => fileInputRef.current?.click()}
             className="w-full py-3 rounded-2xl bg-gradient-to-r from-teal-700 to-emerald-700 text-white font-semibold text-sm shadow-sm shadow-teal-900/15 active:scale-[0.99] transition disabled:opacity-60"
           >
-            {importing ? '正在本地解析与三层对账...' : '选择账单或备份文件（支持多选）'}
+            {importing ? '正在解析…' : '选择账单或备份文件'}
           </button>
         </div>
 
-        <div className="grid grid-cols-5 gap-1.5 text-center">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
           {[
             { source: 'wechat' as const, icon: FileSpreadsheet, title: '微信', desc: '.xlsx' },
             { source: 'alipay' as const, icon: FileText, title: '支付宝', desc: '.csv' },
@@ -287,13 +325,29 @@ export function ImportView({
               </div>
             );
           })}
+
+          <a
+            href={NEW_SOURCE_ISSUE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bg-white rounded-2xl border border-dashed border-slate-300 hover:border-teal-600 py-2.5 px-1 flex flex-col items-center justify-center gap-1 shadow-2xs group transition"
+            title="申请支持新的银行或平台账单"
+          >
+            <span className="p-1.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 group-hover:text-teal-700 group-hover:border-teal-300 transition">
+              <Plus size={14} />
+            </span>
+            <div className="text-[11px] font-semibold text-slate-700 group-hover:text-teal-800">
+              适配新平台
+            </div>
+            <div className="text-[10px] text-slate-400">提交需求 ↗</div>
+          </a>
         </div>
 
         {suspectPairs.length > 0 && (
           <div className="bg-orange-50/90 border border-orange-200/90 rounded-2xl p-3.5 space-y-2.5 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-orange-900">
               <AlertTriangle size={15} className="text-orange-600" />
-              疑似银行立减差额重复（{suspectPairs.length} 对）
+              待确认立减差额（{suspectPairs.length} 笔）
             </div>
             {suspectPairs.map((p) => (
               <div
@@ -359,9 +413,8 @@ export function ImportView({
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
               <History size={16} className="text-teal-700 dark:text-teal-400" />
-              导入历史（{batches.length}）
+              已导入批次（{batches.length}）
             </div>
-            <span className="text-[11px] text-slate-400">支持安全撤销单批导入</span>
           </div>
 
           {batches.length === 0 ? (
@@ -474,9 +527,9 @@ export function ImportView({
 
       {/* Generic CSV/Excel Mapper Modal */}
       {pendingMapping && mappingForm && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px]">
-          <div className="w-full max-w-lg bg-white rounded-t-3xl max-h-[88vh] flex flex-col safe-pb animate-sheet-up">
-            <div className="w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mt-2.5" />
+        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-900/50 backdrop-blur-[1px] md:p-4">
+          <div className="w-full max-w-lg bg-white rounded-t-3xl md:rounded-3xl max-h-[88vh] flex flex-col safe-pb animate-sheet-up">
+            <div className="md:hidden w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mt-2.5" />
             <div className="flex items-center justify-between px-5 pt-3 pb-3 border-b border-slate-100">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">通用表格列映射向导</h3>

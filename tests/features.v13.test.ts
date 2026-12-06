@@ -302,4 +302,44 @@ describe('PocketLedger v1.3.0 Features (#1, #2, #3, #4, #5, #8)', () => {
     expect(await verifyPin('2580', pinHash, pinSalt)).toBe(true);
     expect(await verifyPin('0000', pinHash, pinSalt)).toBe(false);
   });
+
+  it('v1.4 falls back cleanly to in-memory storage when IndexedDB open fails (file:// sandbox)', async () => {
+    const blockedDb = {
+      open: async () => {
+        throw new DOMException('SecurityError: The operation is insecure.', 'SecurityError');
+      },
+    } as unknown as PocketLedgerDB;
+
+    const store = createLedgerStore(blockedDb);
+    const snap0 = await store.getSnapshot();
+    expect(snap0.storageMode).toBe('ephemeral_file');
+    expect(snap0.transactions).toHaveLength(0);
+
+    await store.addManualEntry({
+      datetime: '2026-11-12 09:30:00',
+      direction: 'expense',
+      amountCents: 3500,
+      accountName: '现金',
+      merchant: '离线内存测试咖啡',
+      description: 'Standalone HTML',
+      categoryId: 'food',
+    });
+
+    const snap1 = await store.getSnapshot();
+    expect(snap1.storageMode).toBe('ephemeral_file');
+    expect(snap1.transactions).toHaveLength(1);
+    expect(snap1.transactions[0].merchant).toBe('离线内存测试咖啡');
+    const txId = snap1.transactions[0].id;
+
+    await store.updateTransaction(txId, {
+      categoryId: 'food',
+      userTags: ['测试标签'],
+      note: '内存模式下可正常编辑与备份',
+    });
+    const backup = await store.exportBackupJson();
+    expect(backup).toContain('离线内存测试咖啡');
+
+    await store.deleteManualEntry(txId);
+    expect((await store.getSnapshot()).transactions).toHaveLength(0);
+  });
 });

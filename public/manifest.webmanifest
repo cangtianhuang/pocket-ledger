@@ -1,0 +1,19 @@
+{
+  "name": "简账 · PocketLedger",
+  "short_name": "简账",
+  "description": "零服务器、零上传、纯本地多渠道对账与财务规划工具",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
