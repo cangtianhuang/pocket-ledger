@@ -1,20 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppLockGate } from './components/AppLockGate';
 import { BatchCategorizeModal } from './components/BatchCategorizeModal';
 import { BottomNav, type AppTab } from './components/BottomNav';
-import { ImportView, type PendingMapping } from './components/ImportView';
+import {
+  ImportView,
+  type PendingEncryptedBackup,
+  type PendingMapping,
+} from './components/ImportView';
 import { LedgerView } from './components/LedgerView';
 import { ManualEntryModal } from './components/ManualEntryModal';
 import { SettingsView } from './components/SettingsView';
 import { StatsView } from './components/StatsView';
 import { TransactionSheet } from './components/TransactionSheet';
 import { groupFallbackMerchants } from './core/analytics';
+import { CATEGORIES } from './core/categories';
 import { saveAndShareFile } from './core/fileExport';
-import { ledgerStore, type LedgerSnapshot } from './core/ledgerStore';
+import {
+  DEFAULT_SECURITY_SETTINGS,
+  ledgerStore,
+  type LedgerSnapshot,
+} from './core/ledgerStore';
 import { formatDateTime } from './core/money';
 import type { SuspectPair, Transaction } from './core/types';
 
 interface NativeBridge {
   consumePendingFile?: () => string | null;
+  consumePendingShortcut?: () => string | null;
+  setPrivacyScreen?: (enabled: boolean) => void;
 }
 
 function base64ToArrayBuffer(b64: string): ArrayBuffer {
@@ -33,6 +45,11 @@ const EMPTY_SNAPSHOT: LedgerSnapshot = {
   batches: [],
   suspectPairs: [],
   budgetSettings: { monthlyBudgetCents: 0, categoryBudgets: {} },
+  customCategories: [],
+  allCategories: CATEGORIES,
+  allUserTags: [],
+  themeMode: 'system',
+  securitySettings: DEFAULT_SECURITY_SETTINGS,
   availableMonths: [],
   existingAccounts: [],
   shouldRemindBackup: false,
@@ -41,6 +58,7 @@ const EMPTY_SNAPSHOT: LedgerSnapshot = {
 export function App() {
   const [tab, setTab] = useState<AppTab>('ledger');
   const [snapshot, setSnapshot] = useState<LedgerSnapshot>(EMPTY_SNAPSHOT);
+  const [unlockedSession, setUnlockedSession] = useState(false);
   const [backupReminderDismissed, setBackupReminderDismissed] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -48,6 +66,8 @@ export function App() {
   const [showBatchCategorize, setShowBatchCategorize] = useState(false);
   const [externalPendingMapping, setExternalPendingMapping] =
     useState<PendingMapping | null>(null);
+  const [externalPendingBackup, setExternalPendingBackup] =
+    useState<PendingEncryptedBackup | null>(null);
   const [externalNotice, setExternalNotice] = useState<{
     fileName: string;
     ok: boolean;
@@ -56,6 +76,37 @@ export function App() {
 
   const reload = useCallback(async () => {
     setSnapshot(await ledgerStore.getSnapshot());
+  }, []);
+
+  // Sync Dark Mode onto <html>
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark =
+        snapshot.themeMode === 'dark' ||
+        (snapshot.themeMode === 'system' && mq.matches);
+      document.documentElement.classList.toggle('dark', dark);
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [snapshot.themeMode]);
+
+  // Sync Android FLAG_SECURE privacy screen setting
+  useEffect(() => {
+    const bridge = (window as { PocketLedgerNative?: NativeBridge }).PocketLedgerNative;
+    bridge?.setPrivacyScreen?.(snapshot.securitySettings.hideInRecents);
+  }, [snapshot.securitySettings.hideInRecents]);
+
+  const checkPendingShortcut = useCallback(() => {
+    const bridge = (window as { PocketLedgerNative?: NativeBridge }).PocketLedgerNative;
+    const action = bridge?.consumePendingShortcut?.();
+    if (action === 'quick_add') {
+      setTab('ledger');
+      setShowManual(true);
+    } else if (action === 'import') {
+      setTab('import');
+    }
   }, []);
 
   const checkPendingExternalFile = useCallback(async () => {
@@ -88,6 +139,16 @@ export function App() {
           ok: true,
           message: `已从分享备份恢复 ${outcome.records} 条记录与 ${outcome.rules} 条规则`,
         });
+      } else if (outcome.kind === 'needs_password') {
+        setExternalPendingBackup({
+          fileName: outcome.fileName,
+          encryptedText: outcome.encryptedText,
+        });
+        setExternalNotice({
+          fileName,
+          ok: true,
+          message: '检测到加密备份文件，请输入口令恢复',
+        });
       } else if (outcome.kind === 'imported') {
         setExternalNotice({
           fileName,
@@ -119,13 +180,23 @@ export function App() {
   }, [reload]);
 
   useEffect(() => {
-    void reload().then(() => checkPendingExternalFile());
-    const handler = () => {
+    void reload().then(() => {
+      checkPendingShortcut();
+      void checkPendingExternalFile();
+    });
+    const fileHandler = () => {
       void checkPendingExternalFile();
     };
-    window.addEventListener('pocketledger-external-file', handler);
-    return () => window.removeEventListener('pocketledger-external-file', handler);
-  }, [reload, checkPendingExternalFile]);
+    const shortcutHandler = () => {
+      checkPendingShortcut();
+    };
+    window.addEventListener('pocketledger-external-file', fileHandler);
+    window.addEventListener('pocketledger-shortcut', shortcutHandler);
+    return () => {
+      window.removeEventListener('pocketledger-external-file', fileHandler);
+      window.removeEventListener('pocketledger-shortcut', shortcutHandler);
+    };
+  }, [reload, checkPendingExternalFile, checkPendingShortcut]);
 
   const hasFallbackMerchants = useMemo(
     () => groupFallbackMerchants(snapshot.transactions).length > 0,
@@ -151,11 +222,22 @@ export function App() {
     await reload();
   };
 
+  if (snapshot.securitySettings.lockEnabled && !unlockedSession) {
+    return (
+      <AppLockGate
+        securitySettings={snapshot.securitySettings}
+        onUnlocked={() => setUnlockedSession(true)}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f5f7fa] text-slate-900 max-w-lg mx-auto relative">
       {tab === 'ledger' && (
         <LedgerView
           transactions={snapshot.transactions}
+          allCategories={snapshot.allCategories}
+          allUserTags={snapshot.allUserTags}
           selectedMonth={selectedMonth}
           availableMonths={snapshot.availableMonths}
           suspectPairs={snapshot.suspectPairs}
@@ -165,6 +247,10 @@ export function App() {
           onOpenManual={() => setShowManual(true)}
           onOpenImport={() => setTab('import')}
           onOpenBatchCategorize={() => setShowBatchCategorize(true)}
+          onBatchAddTag={async (txIds, tag) => {
+            await ledgerStore.batchAddTag(txIds, tag);
+            await reload();
+          }}
           onMergeSuspect={handleMergeSuspect}
           onDismissSuspect={handleDismissSuspect}
           onQuickBackup={async () => {
@@ -184,7 +270,9 @@ export function App() {
           suspectPairs={snapshot.suspectPairs}
           externalNotice={externalNotice}
           externalPendingMapping={externalPendingMapping}
+          externalPendingBackup={externalPendingBackup}
           onClearExternalPendingMapping={() => setExternalPendingMapping(null)}
+          onClearExternalPendingBackup={() => setExternalPendingBackup(null)}
           onDataChanged={reload}
           onMergeSuspect={handleMergeSuspect}
           onDismissSuspect={handleDismissSuspect}
@@ -196,12 +284,17 @@ export function App() {
           transactions={snapshot.transactions}
           sourceRecords={snapshot.sourceRecords}
           budgetSettings={snapshot.budgetSettings}
+          allCategories={snapshot.allCategories}
           selectedMonth={selectedMonth}
           availableMonths={snapshot.availableMonths}
           onSelectMonth={setSelectedMonth}
           onSelectTx={setEditingTx}
           onSaveBudgetSettings={async (next) => {
             await ledgerStore.saveBudget(next);
+            await reload();
+          }}
+          onMarkMerchantFixedLarge={async (merchant, isFixedLarge) => {
+            await ledgerStore.markMerchantFixedLarge(merchant, isFixedLarge);
             await reload();
           }}
         />
@@ -212,6 +305,10 @@ export function App() {
           rules={snapshot.rules}
           transactions={snapshot.transactions}
           sourceCount={snapshot.sourceRecords.length}
+          customCategories={snapshot.customCategories}
+          allCategories={snapshot.allCategories}
+          themeMode={snapshot.themeMode}
+          securitySettings={snapshot.securitySettings}
           onDataChanged={reload}
         />
       )}
@@ -228,6 +325,8 @@ export function App() {
         <TransactionSheet
           tx={editingTx}
           allTransactions={snapshot.transactions}
+          allCategories={snapshot.allCategories}
+          existingUserTags={snapshot.allUserTags}
           onClose={() => setEditingTx(null)}
           onSave={async (updates) => {
             await ledgerStore.updateTransaction(editingTx.id, updates);
@@ -251,6 +350,7 @@ export function App() {
       {showManual && (
         <ManualEntryModal
           existingAccounts={snapshot.existingAccounts}
+          allCategories={snapshot.allCategories}
           onClose={() => setShowManual(false)}
           onSubmit={async (input) => {
             await ledgerStore.addManualEntry(input);
@@ -262,6 +362,7 @@ export function App() {
       {showBatchCategorize && (
         <BatchCategorizeModal
           transactions={snapshot.transactions}
+          allCategories={snapshot.allCategories}
           onClose={() => setShowBatchCategorize(false)}
           onApplyMerchant={async (merchant, categoryId, direction) => {
             await ledgerStore.batchCategorize(merchant, categoryId, direction);

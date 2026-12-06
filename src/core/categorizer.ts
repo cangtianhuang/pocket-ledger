@@ -12,15 +12,42 @@ export interface ClassifyInput {
   extraMatchText?: string;
   platformCategory?: string;
   manualCategoryId?: string;
+  amountCents?: number;
+  accountName?: string;
 }
 
 export interface ClassifyResult {
   categoryId: string;
   categoryOrigin: CategoryOrigin;
+  matchedRuleAutoTags?: string[];
 }
 
-function matchRule(rule: CategoryRule, haystack: string): boolean {
+function matchRule(
+  rule: CategoryRule,
+  input: ClassifyInput,
+  haystack: string
+): boolean {
   if (!rule.enabled || !rule.keyword.trim()) return false;
+
+  if (
+    rule.minAmountCents !== undefined &&
+    Math.abs(input.amountCents ?? 0) < rule.minAmountCents
+  ) {
+    return false;
+  }
+  if (
+    rule.maxAmountCents !== undefined &&
+    Math.abs(input.amountCents ?? 0) > rule.maxAmountCents
+  ) {
+    return false;
+  }
+  if (rule.accountKeyword?.trim()) {
+    const acc = (input.accountName ?? '').toLowerCase();
+    if (!acc.includes(rule.accountKeyword.trim().toLowerCase())) {
+      return false;
+    }
+  }
+
   const target = haystack.toLowerCase();
   const kw = rule.keyword.trim();
   if (rule.matchType === 'exact') {
@@ -40,10 +67,6 @@ export function classifyTransaction(
   input: ClassifyInput,
   userRules: CategoryRule[]
 ): ClassifyResult {
-  if (input.manualCategoryId) {
-    return { categoryId: input.manualCategoryId, categoryOrigin: 'manual' };
-  }
-
   if (input.direction === 'transfer') {
     return { categoryId: 'other_expense', categoryOrigin: 'fallback' };
   }
@@ -59,13 +82,39 @@ export function classifyTransaction(
     .filter(Boolean)
     .join(' ');
 
-  // 1. User-defined rules sorted by priority descending
+  // 1. Evaluate matching user rule (also collects autoTags even when category is manually locked)
   const sortedRules = [...userRules].sort((a, b) => b.priority - a.priority);
+  const autoTagSet = new Set<string>();
+  let matchedUserCategory: string | undefined;
+
   for (const rule of sortedRules) {
     if (rule.direction && rule.direction !== effectiveDir) continue;
-    if (matchRule(rule, haystack)) {
-      return { categoryId: rule.categoryId, categoryOrigin: 'user_rule' };
+    if (matchRule(rule, input, haystack)) {
+      if (!matchedUserCategory) matchedUserCategory = rule.categoryId;
+      for (const t of rule.autoTags ?? []) {
+        const clean = t.trim().replace(/^#/, '');
+        if (clean) autoTagSet.add(clean);
+      }
     }
+  }
+
+  const matchedRuleAutoTags =
+    autoTagSet.size > 0 ? Array.from(autoTagSet) : undefined;
+
+  if (input.manualCategoryId) {
+    return {
+      categoryId: input.manualCategoryId,
+      categoryOrigin: 'manual',
+      matchedRuleAutoTags,
+    };
+  }
+
+  if (matchedUserCategory) {
+    return {
+      categoryId: matchedUserCategory,
+      categoryOrigin: 'user_rule',
+      matchedRuleAutoTags,
+    };
   }
 
   // 2. Built-in specific merchant keyword rules

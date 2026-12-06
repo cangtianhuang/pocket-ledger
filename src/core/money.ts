@@ -119,3 +119,15 @@ export function diffDays(earlierDateOnly: string, laterDateOnly: string): number
   const t2 = Date.UTC(y2, m2 - 1, d2);
   return Math.round((t2 - t1) / 86400000);
 }
+
+export function addMonths(yearMonth: string, deltaMonths: number): string {
+  const [y, m] = yearMonth.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + deltaMonths, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function diffMonths(earlierYearMonth: string, laterYearMonth: string): number {
+  const [y1, m1] = earlierYearMonth.split('-').map(Number);
+  const [y2, m2] = laterYearMonth.split('-').map(Number);
+  return (y2 - y1) * 12 + (m2 - m1);
+}

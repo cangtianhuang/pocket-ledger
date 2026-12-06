@@ -25,8 +25,131 @@ export const CATEGORY_MAP: Record<string, CategoryDef> = Object.fromEntries(
   CATEGORIES.map((c) => [c.id, c])
 );
 
-export function getCategoryName(id: string): string {
-  return CATEGORY_MAP[id]?.name ?? '其他支出';
+export const CATEGORY_ICON_NAMES = [
+  'Utensils',
+  'Coffee',
+  'Beer',
+  'Apple',
+  'ShoppingBasket',
+  'TrainFront',
+  'Car',
+  'Plane',
+  'Bike',
+  'ShoppingBag',
+  'Home',
+  'Sofa',
+  'Wrench',
+  'HeartPulse',
+  'Gamepad2',
+  'Film',
+  'Music',
+  'BookOpen',
+  'GraduationCap',
+  'Dumbbell',
+  'PawPrint',
+  'Baby',
+  'Shirt',
+  'Sparkles',
+  'Scissors',
+  'Laptop',
+  'Smartphone',
+  'Gift',
+  'HeartHandshake',
+  'Shield',
+  'Briefcase',
+  'Receipt',
+  'TrendingUp',
+  'PiggyBank',
+  'Wallet',
+  'MoreHorizontal',
+] as const;
+
+export const CATEGORY_COLOR_PALETTE = [
+  '#f97316',
+  '#d97706',
+  '#10b981',
+  '#059669',
+  '#0ea5e9',
+  '#2563eb',
+  '#6366f1',
+  '#8b5cf6',
+  '#d946ef',
+  '#ec4899',
+  '#ef4444',
+  '#64748b',
+] as const;
+
+const ICON_MATCHERS: readonly {
+  pattern: RegExp;
+  icon: string;
+  color: string;
+}[] = [
+  { pattern: /咖啡|奶茶|茶饮|星巴克|瑞幸|饮品|果汁/, icon: 'Coffee', color: '#d97706' },
+  { pattern: /酒|酒吧|精酿|夜宵|烧烤|串/, icon: 'Beer', color: '#ea580c' },
+  { pattern: /水果|生鲜|零食|买菜|超市|甜品/, icon: 'Apple', color: '#10b981' },
+  { pattern: /车|打车|加油|停车|保养|洗车|高速|代驾/, icon: 'Car', color: '#0284c7' },
+  { pattern: /旅行|旅游|机票|酒店|民宿|度假|签证|高铁|景区/, icon: 'Plane', color: '#0ea5e9' },
+  { pattern: /健身|私教|瑜伽|游泳|撸铁|球|体育/, icon: 'Dumbbell', color: '#059669' },
+  { pattern: /运动|骑行|跑步|户外|露营|徒步|自行车/, icon: 'Bike', color: '#16a34a' },
+  { pattern: /宠物|猫|狗|猫粮|狗粮|兽医|猫砂|水族/, icon: 'PawPrint', color: '#f59e0b' },
+  { pattern: /母婴|宝宝|育儿|奶粉|玩具|童|亲子/, icon: 'Baby', color: '#ec4899' },
+  { pattern: /学习|教育|课程|培训|考试|学费|考研|辅导/, icon: 'GraduationCap', color: '#6366f1' },
+  { pattern: /书|阅读|电子书|期刊|知识/, icon: 'BookOpen', color: '#4f46e5' },
+  { pattern: /电影|演出|展览|话剧|剧场|演唱会|影院/, icon: 'Film', color: '#e11d48' },
+  { pattern: /音乐|播客|会员|影音|游戏|娱乐/, icon: 'Music', color: '#db2777' },
+  { pattern: /美妆|护肤|美容|医美|美甲|香水|化妆/, icon: 'Sparkles', color: '#d946ef' },
+  { pattern: /理发|美发|造型|剪发|洗剪吹/, icon: 'Scissors', color: '#a855f7' },
+  { pattern: /话费|宽带|流量|通讯|云服务|软件|AI|会员订阅/, icon: 'Smartphone', color: '#2563eb' },
+  { pattern: /家具|装修|软装|家电|床|桌椅|家居/, icon: 'Sofa', color: '#0d9488' },
+  { pattern: /维修|家政|保洁|洗衣|快递|搬家|物业|水电/, icon: 'Wrench', color: '#64748b' },
+  { pattern: /人情|随礼|份子|孝敬|父母|恋爱|约会|礼物|红包/, icon: 'HeartHandshake', color: '#f43f5e' },
+  { pattern: /保险|社保|公积金|税|手续费|罚/, icon: 'Shield', color: '#475569' },
+  { pattern: /兼职|副业|理财|分红|奖金|定投|储蓄|闲鱼|利息/, icon: 'PiggyBank', color: '#059669' },
+  { pattern: /报销|补贴|返现/, icon: 'Receipt', color: '#14b8a6' },
+  { pattern: /工资|薪资|薪酬/, icon: 'Briefcase', color: '#059669' },
+  { pattern: /医疗|看病|买药|牙科|眼科|体检|挂号|药品/, icon: 'HeartPulse', color: '#ef4444' },
+  { pattern: /服饰|衣服|穿搭|鞋|包/, icon: 'Shirt', color: '#d946ef' },
+  { pattern: /数码|电脑|配件|耳机|摄影/, icon: 'Laptop', color: '#3b82f6' },
+  { pattern: /餐饮|早餐|午餐|晚餐|外卖|食堂|饭/, icon: 'Utensils', color: '#f97316' },
+];
+
+export function recommendCategoryVisual(
+  name: string,
+  direction: 'expense' | 'income' = 'expense'
+): { icon: string; color: string } {
+  const clean = name.trim();
+  if (clean) {
+    for (const m of ICON_MATCHERS) {
+      if (m.pattern.test(clean)) {
+        return { icon: m.icon, color: m.color };
+      }
+    }
+  }
+  return direction === 'income'
+    ? { icon: 'Wallet', color: '#059669' }
+    : { icon: 'ShoppingBag', color: '#8b5cf6' };
+}
+
+export function mergeAllCategories(customCategories: CategoryDef[] = []): CategoryDef[] {
+  return [...CATEGORIES, ...customCategories];
+}
+
+export function getCategoryDef(
+  id: string,
+  customCategories: CategoryDef[] = []
+): CategoryDef {
+  return (
+    customCategories.find((c) => c.id === id) ??
+    CATEGORY_MAP[id] ??
+    CATEGORY_MAP.other_expense
+  );
+}
+
+export function getCategoryName(
+  id: string,
+  customCategories: CategoryDef[] = []
+): string {
+  return getCategoryDef(id, customCategories).name;
 }
 
 export interface BuiltinKeywordRule {

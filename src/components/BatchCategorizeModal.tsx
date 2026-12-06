@@ -3,15 +3,17 @@ import { Check, Sparkles, X } from 'lucide-react';
 import { groupFallbackMerchants, type FallbackMerchantGroup } from '../core/analytics';
 import { CATEGORIES } from '../core/categories';
 import { formatCents } from '../core/money';
-import type { Transaction } from '../core/types';
+import type { CategoryDef, Transaction } from '../core/types';
 import { CategoryBadge } from './CategoryBadge';
 
 export function BatchCategorizeModal({
   transactions,
+  allCategories = CATEGORIES,
   onClose,
   onApplyMerchant,
 }: {
   transactions: Transaction[];
+  allCategories?: CategoryDef[];
   onClose: () => void;
   onApplyMerchant: (
     merchant: string,
@@ -82,7 +84,7 @@ export function BatchCategorizeModal({
               const expanded =
                 activeGroup &&
                 `${activeGroup.direction}::${activeGroup.merchant}` === key;
-              const cats = CATEGORIES.filter(
+              const cats = allCategories.filter(
                 (c) => c.direction === grp.direction || c.direction === 'both'
               );
 
@@ -121,7 +123,7 @@ export function BatchCategorizeModal({
                           onClick={() => handlePickCategory(grp, cat.id)}
                           className="flex flex-col items-center gap-1 py-2 px-1 rounded-xl border border-slate-200 bg-white text-[11px] text-slate-700 active:scale-95 transition"
                         >
-                          <CategoryBadge categoryId={cat.id} size="sm" />
+                          <CategoryBadge categoryId={cat.id} customCategories={allCategories} size="sm" />
                           <span className="truncate max-w-full">{cat.name}</span>
                         </button>
                       ))}

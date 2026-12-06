@@ -365,9 +365,18 @@ export function reconcileLedger(
         extraMatchText: linkedBanks[0]?.counterparty,
         platformCategory,
         manualCategoryId,
+        amountCents: r.amountCents,
+        accountName: r.accountName,
       },
       userRules
     );
+
+    const userTags = Array.from(
+      new Set([...(ov?.userTags ?? []), ...(classified.matchedRuleAutoTags ?? [])])
+    );
+    const reimbursable = Boolean(ov?.reimbursable || userTags.includes('待报销'));
+    const amortizeMonths =
+      ov?.amortizeMonths && ov.amortizeMonths >= 2 ? ov.amortizeMonths : undefined;
 
     const mergeKind: Transaction['mergeKind'] =
       r.source === 'manual'
@@ -404,7 +413,10 @@ export function reconcileLedger(
       manualCategoryId,
       note: ov?.note ?? '',
       tags,
+      userTags,
       isFixedLarge: ov?.isFixedLarge ?? false,
+      amortizeMonths,
+      reimbursable,
       mergeKind,
     };
 

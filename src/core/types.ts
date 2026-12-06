@@ -21,6 +21,17 @@ export interface CategoryDef {
   direction: 'expense' | 'income' | 'both';
   color: string;
   icon: string;
+  isCustom?: boolean;
+}
+
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export interface SecuritySettings {
+  lockEnabled: boolean;
+  pinHash?: string;
+  pinSalt?: string;
+  useSystemAuth: boolean;
+  hideInRecents: boolean;
 }
 
 /**
@@ -58,6 +69,9 @@ export interface TxOverride {
   manualCategoryId?: string;
   note?: string;
   isFixedLarge?: boolean;
+  amortizeMonths?: number;
+  userTags?: string[];
+  reimbursable?: boolean;
   manualOffsetTargetId?: string;
   manualMergeTargetId?: string;
   dismissedSuspectKeys?: string[];
@@ -105,7 +119,10 @@ export interface Transaction {
   manualCategoryId?: string;
   note: string;
   tags: string[];
+  userTags: string[];
   isFixedLarge?: boolean;
+  amortizeMonths?: number;
+  reimbursable?: boolean;
   mergeKind?: 'single' | '1to1' | 'n_to_1' | '3tier' | 'manual';
 }
 
@@ -115,6 +132,10 @@ export interface CategoryRule {
   matchType: 'contains' | 'regex' | 'exact';
   categoryId: string;
   direction?: 'expense' | 'income';
+  minAmountCents?: number;
+  maxAmountCents?: number;
+  accountKeyword?: string;
+  autoTags?: string[];
   priority: number;
   enabled: boolean;
   createdAt: string;

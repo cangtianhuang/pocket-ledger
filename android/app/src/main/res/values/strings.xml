@@ -4,4 +4,8 @@
     <string name="title_activity_main">简账</string>
     <string name="package_name">com.lihaoyang.pocketledger</string>
     <string name="custom_url_scheme">com.lihaoyang.pocketledger</string>
+    <string name="shortcut_add_short">记一笔</string>
+    <string name="shortcut_add_long">快速记一笔</string>
+    <string name="shortcut_import_short">导入账单</string>
+    <string name="shortcut_import_long">导入微信或支付宝账单</string>
 </resources>

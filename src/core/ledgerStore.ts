@@ -1,3 +1,4 @@
+import { mergeAllCategories } from './categories';
 import { classifyTransaction } from './categorizer';
 import { db, type PocketLedgerDB } from './db';
 import { reconcileLedger, type ReconcileStats } from './merger';
@@ -10,18 +11,26 @@ import {
   previewGenericTable,
   type ParserRegistry,
 } from './parsers';
+import {
+  decryptBackupPayload,
+  encryptBackupPayload,
+  isEncryptedBackup,
+} from './security';
 import { isBankSource } from './sources';
 import type {
   AppMetaEntry,
   BudgetSettings,
+  CategoryDef,
   CategoryRule,
   Direction,
   GenericColumnMapping,
   ImportBatch,
   ParseResult,
+  SecuritySettings,
   SourceRecord,
   SuspectPair,
   TablePreview,
+  ThemeMode,
   Transaction,
   TxOverride,
 } from './types';
@@ -33,6 +42,11 @@ export interface LedgerSnapshot {
   batches: ImportBatch[];
   suspectPairs: SuspectPair[];
   budgetSettings: BudgetSettings;
+  customCategories: CategoryDef[];
+  allCategories: CategoryDef[];
+  allUserTags: string[];
+  themeMode: ThemeMode;
+  securitySettings: SecuritySettings;
   availableMonths: string[];
   existingAccounts: string[];
   shouldRemindBackup: boolean;
@@ -41,6 +55,7 @@ export interface LedgerSnapshot {
 export type ImportFileOutcome =
   | { kind: 'imported'; batch: ImportBatch }
   | { kind: 'restored'; records: number; rules: number }
+  | { kind: 'needs_password'; fileName: string; encryptedText: string }
   | {
       kind: 'needs_mapping';
       fileName: string;
@@ -60,6 +75,12 @@ export interface LedgerBackupPayload {
   appMeta?: AppMetaEntry[];
 }
 
+export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
+  lockEnabled: false,
+  useSystemAuth: true,
+  hideInRecents: false,
+};
+
 function makeId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}_${crypto.randomUUID()}`;
@@ -74,6 +95,16 @@ function parseJsonMeta<T>(entry: AppMetaEntry | undefined, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function normalizeTagList(tags: string[] | undefined): string[] {
+  if (!tags) return [];
+  const seen = new Set<string>();
+  for (const raw of tags) {
+    const clean = raw.trim().replace(/^#/, '');
+    if (clean) seen.add(clean);
+  }
+  return Array.from(seen);
 }
 
 /**
@@ -98,7 +129,6 @@ export function createLedgerStore(
       targetDb.txOverrides.toArray(),
     ]);
 
-    // Migrate any legacy inline overrides from v1 transactions into txOverrides
     const overrideMap = new Map(overrides.map((o) => [o.id, o]));
     const migratedOverrides: TxOverride[] = [];
     for (const tx of existingTxs) {
@@ -181,9 +211,14 @@ export function createLedgerStore(
   }
 
   async function restoreBackup(
-    jsonText: string,
-    mode: 'replace' | 'merge' = 'replace'
+    rawText: string,
+    mode: 'replace' | 'merge' = 'replace',
+    password?: string
   ): Promise<{ records: number; rules: number }> {
+    const jsonText = isEncryptedBackup(rawText)
+      ? await decryptBackupPayload(rawText, password ?? '')
+      : rawText;
+
     let rawParsed: unknown;
     try {
       rawParsed = JSON.parse(jsonText);
@@ -254,11 +289,17 @@ export function createLedgerStore(
                 ...(incoming.dismissedSuspectKeys ?? []),
               ])
             );
+            const mergedTags = Array.from(
+              new Set([...(prev.userTags ?? []), ...(incoming.userTags ?? [])])
+            );
             return {
               id: incoming.id,
               manualCategoryId: prev.manualCategoryId ?? incoming.manualCategoryId,
               note: prev.note !== undefined ? prev.note : incoming.note,
               isFixedLarge: prev.isFixedLarge ?? incoming.isFixedLarge,
+              amortizeMonths: prev.amortizeMonths ?? incoming.amortizeMonths,
+              reimbursable: prev.reimbursable ?? incoming.reimbursable,
+              userTags: mergedTags.length > 0 ? mergedTags : undefined,
               manualOffsetTargetId:
                 prev.manualOffsetTargetId ?? incoming.manualOffsetTargetId,
               manualMergeTargetId:
@@ -293,6 +334,9 @@ export function createLedgerStore(
         batches,
         suspectEntry,
         budgetEntry,
+        customCatsEntry,
+        themeEntry,
+        securityEntry,
         lastBackupEntry,
         changesEntry,
       ] = await Promise.all([
@@ -302,6 +346,9 @@ export function createLedgerStore(
         targetDb.batches.toArray(),
         targetDb.appMeta.get('suspectPairs'),
         targetDb.appMeta.get('budgetSettings'),
+        targetDb.appMeta.get('customCategories'),
+        targetDb.appMeta.get('themeMode'),
+        targetDb.appMeta.get('securitySettings'),
         targetDb.appMeta.get('lastBackupAt'),
         targetDb.appMeta.get('changesSinceBackup'),
       ]);
@@ -311,10 +358,22 @@ export function createLedgerStore(
 
       const monthSet = new Set<string>();
       const accountSet = new Set<string>();
+      const tagSet = new Set<string>();
       for (const tx of transactions) {
         monthSet.add(tx.dateOnly.slice(0, 7));
         if (tx.accountName) accountSet.add(tx.accountName);
+        for (const t of tx.userTags ?? []) {
+          if (t) tagSet.add(t);
+        }
       }
+
+      const customCategories = parseJsonMeta<CategoryDef[]>(customCatsEntry, []);
+      const allCategories = mergeAllCategories(customCategories);
+      const themeRaw = themeEntry?.value;
+      const themeMode: ThemeMode =
+        themeRaw === 'light' || themeRaw === 'dark' || themeRaw === 'system'
+          ? themeRaw
+          : 'system';
 
       const lastBackupAt = lastBackupEntry?.value ?? null;
       const changesSinceBackup = changesEntry ? Number(changesEntry.value) || 0 : 0;
@@ -332,6 +391,14 @@ export function createLedgerStore(
           monthlyBudgetCents: 0,
           categoryBudgets: {},
         }),
+        customCategories,
+        allCategories,
+        allUserTags: Array.from(tagSet).sort(),
+        themeMode,
+        securitySettings: {
+          ...DEFAULT_SECURITY_SETTINGS,
+          ...parseJsonMeta<Partial<SecuritySettings>>(securityEntry, {}),
+        },
         availableMonths: Array.from(monthSet).sort((a, b) => b.localeCompare(a)),
         existingAccounts: Array.from(accountSet),
         shouldRemindBackup:
@@ -341,11 +408,16 @@ export function createLedgerStore(
 
     async importFile(
       buffer: ArrayBuffer,
-      fileName: string
+      fileName: string,
+      backupPassword?: string
     ): Promise<ImportFileOutcome> {
-      if (fileName.toLowerCase().endsWith('.json')) {
+      const lower = fileName.toLowerCase();
+      if (lower.endsWith('.json') || lower.endsWith('.plbak')) {
         const text = new TextDecoder('utf-8').decode(new Uint8Array(buffer));
-        const res = await restoreBackup(text, 'merge');
+        if (isEncryptedBackup(text) && !backupPassword) {
+          return { kind: 'needs_password', fileName, encryptedText: text };
+        }
+        const res = await restoreBackup(text, 'merge', backupPassword);
         return { kind: 'restored', ...res };
       }
 
@@ -436,6 +508,9 @@ export function createLedgerStore(
         resetManualCategory?: boolean;
         note?: string;
         isFixedLarge?: boolean;
+        amortizeMonths?: number | null;
+        userTags?: string[];
+        reimbursable?: boolean;
         manualOffsetTargetId?: string | null;
         rememberRule?: boolean;
         ruleKeyword?: string;
@@ -455,6 +530,25 @@ export function createLedgerStore(
           ? updates.categoryId
           : existingOv.manualCategoryId;
 
+      const nextAmortize =
+        updates.amortizeMonths === null
+          ? undefined
+          : updates.amortizeMonths !== undefined
+            ? updates.amortizeMonths >= 2
+              ? Math.round(updates.amortizeMonths)
+              : undefined
+            : existingOv.amortizeMonths;
+
+      const nextUserTags =
+        updates.userTags !== undefined
+          ? normalizeTagList(updates.userTags)
+          : existingOv.userTags;
+
+      const nextReimbursable =
+        updates.reimbursable !== undefined
+          ? updates.reimbursable
+          : existingOv.reimbursable;
+
       const nextOv: TxOverride = {
         ...existingOv,
         manualCategoryId: nextManualCategoryId,
@@ -463,6 +557,9 @@ export function createLedgerStore(
           updates.isFixedLarge !== undefined
             ? updates.isFixedLarge
             : existingOv.isFixedLarge,
+        amortizeMonths: nextAmortize,
+        userTags: nextUserTags && nextUserTags.length > 0 ? nextUserTags : undefined,
+        reimbursable: nextReimbursable || undefined,
         manualOffsetTargetId:
           updates.manualOffsetTargetId === null
             ? undefined
@@ -514,6 +611,9 @@ export function createLedgerStore(
         return;
       }
 
+      const finalUserTags = nextUserTags ?? tx.userTags ?? [];
+      const finalReimbursable = Boolean(nextReimbursable || finalUserTags.includes('待报销'));
+
       if (nextManualCategoryId) {
         await targetDb.transactions.update(txId, {
           categoryId: nextManualCategoryId,
@@ -521,6 +621,9 @@ export function createLedgerStore(
           categoryOrigin: 'manual',
           note: nextOv.note ?? '',
           isFixedLarge: Boolean(nextOv.isFixedLarge),
+          amortizeMonths: nextAmortize,
+          userTags: finalUserTags,
+          reimbursable: finalReimbursable,
         });
       } else {
         const allRules = await targetDb.rules.toArray();
@@ -529,6 +632,8 @@ export function createLedgerStore(
             direction: tx.direction,
             merchant: tx.merchant,
             description: tx.description,
+            amountCents: tx.amountCents,
+            accountName: tx.accountName,
           },
           allRules
         );
@@ -538,8 +643,61 @@ export function createLedgerStore(
           categoryOrigin: res.categoryOrigin,
           note: nextOv.note ?? '',
           isFixedLarge: Boolean(nextOv.isFixedLarge),
+          amortizeMonths: nextAmortize,
+          userTags: Array.from(
+            new Set([...finalUserTags, ...(res.matchedRuleAutoTags ?? [])])
+          ),
+          reimbursable: finalReimbursable,
         });
       }
+    },
+
+    async batchAddTag(txIds: string[], rawTag: string): Promise<void> {
+      const tag = rawTag.trim().replace(/^#/, '');
+      if (!tag || txIds.length === 0) return;
+
+      const txs = await targetDb.transactions.bulkGet(txIds);
+      const ovIds: string[] = [];
+      for (const tx of txs) {
+        if (tx) ovIds.push(tx.primaryFingerprint);
+      }
+      const existingOvs = await targetDb.txOverrides.bulkGet(ovIds);
+      const toPut: TxOverride[] = [];
+
+      for (let i = 0; i < ovIds.length; i++) {
+        const fp = ovIds[i];
+        const prev = existingOvs[i] ?? { id: fp };
+        const merged = Array.from(new Set([...(prev.userTags ?? []), tag]));
+        toPut.push({
+          ...prev,
+          userTags: merged,
+          reimbursable: tag === '待报销' ? true : prev.reimbursable,
+        });
+      }
+      if (toPut.length > 0) {
+        await targetDb.txOverrides.bulkPut(toPut);
+        await applyReconcile();
+      }
+    },
+
+    async markMerchantFixedLarge(
+      merchant: string,
+      isFixedLarge: boolean
+    ): Promise<void> {
+      const txs = await targetDb.transactions.toArray();
+      const targets = txs.filter(
+        (t) => t.direction === 'expense' && t.merchant === merchant
+      );
+      if (targets.length === 0) return;
+      const ovs = await targetDb.txOverrides.bulkGet(
+        targets.map((t) => t.primaryFingerprint)
+      );
+      const toPut: TxOverride[] = targets.map((t, idx) => ({
+        ...(ovs[idx] ?? { id: t.primaryFingerprint }),
+        isFixedLarge,
+      }));
+      await targetDb.txOverrides.bulkPut(toPut);
+      await applyReconcile();
     },
 
     async batchCategorize(
@@ -698,6 +856,47 @@ export function createLedgerStore(
       await applyReconcile();
     },
 
+    async saveCustomCategory(cat: CategoryDef): Promise<void> {
+      const entry = await targetDb.appMeta.get('customCategories');
+      const list = parseJsonMeta<CategoryDef[]>(entry, []);
+      const idx = list.findIndex((c) => c.id === cat.id);
+      const cleanCat: CategoryDef = { ...cat, isCustom: true };
+      const next =
+        idx >= 0 ? list.map((c, i) => (i === idx ? cleanCat : c)) : [...list, cleanCat];
+      await targetDb.appMeta.put({
+        key: 'customCategories',
+        value: JSON.stringify(next),
+      });
+    },
+
+    async deleteCustomCategory(categoryId: string): Promise<void> {
+      const entry = await targetDb.appMeta.get('customCategories');
+      const list = parseJsonMeta<CategoryDef[]>(entry, []);
+      const next = list.filter((c) => c.id !== categoryId);
+      await targetDb.appMeta.put({
+        key: 'customCategories',
+        value: JSON.stringify(next),
+      });
+      // Fallback any overrides/rules referencing deleted custom category
+      const fallbackCat =
+        list.find((c) => c.id === categoryId)?.direction === 'income'
+          ? 'other_income'
+          : 'other_expense';
+      const [ovs, rules] = await Promise.all([
+        targetDb.txOverrides.toArray(),
+        targetDb.rules.toArray(),
+      ]);
+      const ovUpdates = ovs
+        .filter((o) => o.manualCategoryId === categoryId)
+        .map((o) => ({ ...o, manualCategoryId: fallbackCat }));
+      const ruleUpdates = rules
+        .filter((r) => r.categoryId === categoryId)
+        .map((r) => ({ ...r, categoryId: fallbackCat }));
+      if (ovUpdates.length > 0) await targetDb.txOverrides.bulkPut(ovUpdates);
+      if (ruleUpdates.length > 0) await targetDb.rules.bulkPut(ruleUpdates);
+      await applyReconcile();
+    },
+
     async saveRule(rule: CategoryRule): Promise<void> {
       await targetDb.rules.put(rule);
       await applyReconcile();
@@ -715,7 +914,23 @@ export function createLedgerStore(
       });
     },
 
-    async exportBackupJson(): Promise<string> {
+    async saveThemeMode(mode: ThemeMode): Promise<void> {
+      await targetDb.appMeta.put({ key: 'themeMode', value: mode });
+      try {
+        localStorage?.setItem('pl_theme', mode);
+      } catch {
+        // Ignore in non-DOM test runtimes
+      }
+    },
+
+    async saveSecuritySettings(settings: SecuritySettings): Promise<void> {
+      await targetDb.appMeta.put({
+        key: 'securitySettings',
+        value: JSON.stringify(settings),
+      });
+    },
+
+    async exportBackupJson(password?: string): Promise<string> {
       const [sourceRecords, transactions, rules, batches, txOverrides, appMeta] =
         await Promise.all([
           targetDb.sourceRecords.toArray(),
@@ -737,7 +952,10 @@ export function createLedgerStore(
         txOverrides,
         appMeta,
       };
-      return JSON.stringify(payload, null, 2);
+      const plainJson = JSON.stringify(payload, null, 2);
+      return password && password.trim()
+        ? encryptBackupPayload(plainJson, password.trim())
+        : plainJson;
     },
 
     restoreBackup,

@@ -4,9 +4,12 @@ import { Share } from '@capacitor/share';
 import * as XLSX from 'xlsx';
 import { getCategoryName } from './categories';
 import { formatCents } from './money';
-import type { Transaction } from './types';
+import type { CategoryDef, Transaction } from './types';
 
-export function buildExportWorkbook(transactions: Transaction[]): Uint8Array {
+export function buildExportWorkbook(
+  transactions: Transaction[],
+  customCategories: CategoryDef[] = []
+): Uint8Array {
   const rows = transactions.map((tx) => ({
     日期时间: tx.datetime,
     收支类型:
@@ -17,7 +20,7 @@ export function buildExportWorkbook(transactions: Transaction[]): Uint8Array {
           : tx.direction === 'refund'
             ? '退款'
             : '内部流转',
-    分类: getCategoryName(tx.categoryId),
+    分类: getCategoryName(tx.categoryId, customCategories),
     商户: tx.merchant,
     说明: tx.description,
     金额: formatCents(tx.amountCents, { symbol: false }),
@@ -26,6 +29,8 @@ export function buildExportWorkbook(transactions: Transaction[]): Uint8Array {
         ? formatCents(tx.refundedAmountCents, { symbol: false })
         : '0.00',
     固定大额: tx.isFixedLarge ? '是' : '否',
+    分摊期数: tx.amortizeMonths ? `${tx.amortizeMonths}期` : '',
+    专项标签: tx.userTags?.join(' ') ?? '',
     账户: tx.accountName,
     合并来源: tx.sources.join('+'),
     备注: tx.note,

@@ -1,5 +1,8 @@
 package com.lihaoyang.pocketledger;
 
+import android.app.Activity;
+import android.app.KeyguardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -7,9 +10,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import com.getcapacitor.BridgeActivity;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -19,13 +25,26 @@ import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private static final int MAX_IMPORT_BYTES = 30 * 1024 * 1024;
+    private static final String ACTION_QUICK_ADD = "com.lihaoyang.pocketledger.ACTION_QUICK_ADD";
+    private static final String ACTION_QUICK_IMPORT = "com.lihaoyang.pocketledger.ACTION_QUICK_IMPORT";
+
     private volatile String pendingFileJson = null;
+    private volatile String pendingShortcut = null;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    private ActivityResultLauncher<Intent> authLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+
+        authLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                boolean ok = result.getResultCode() == Activity.RESULT_OK;
+                dispatchWebEvent("window.dispatchEvent(new CustomEvent('pocketledger-auth-result', { detail: { ok: " + ok + " } }));");
+            }
+        );
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
@@ -47,9 +66,28 @@ public class MainActivity extends BridgeActivity {
         super.onDestroy();
     }
 
+    private void dispatchWebEvent(String script) {
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().post(() ->
+                getBridge().getWebView().evaluateJavascript(script, null)
+            );
+        }
+    }
+
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
+        if (ACTION_QUICK_ADD.equals(action)) {
+            pendingShortcut = "quick_add";
+            dispatchWebEvent("window.dispatchEvent(new Event('pocketledger-shortcut'));");
+            return;
+        }
+        if (ACTION_QUICK_IMPORT.equals(action)) {
+            pendingShortcut = "import";
+            dispatchWebEvent("window.dispatchEvent(new Event('pocketledger-shortcut'));");
+            return;
+        }
+
         Uri uri = null;
         if (Intent.ACTION_VIEW.equals(action)) {
             uri = intent.getData();
@@ -84,14 +122,7 @@ public class MainActivity extends BridgeActivity {
                 }
             }
 
-            if (getBridge() != null && getBridge().getWebView() != null) {
-                getBridge().getWebView().post(() ->
-                    getBridge().getWebView().evaluateJavascript(
-                        "window.dispatchEvent(new Event('pocketledger-external-file'));",
-                        null
-                    )
-                );
-            }
+            dispatchWebEvent("window.dispatchEvent(new Event('pocketledger-external-file'));");
         });
     }
 
@@ -141,6 +172,41 @@ public class MainActivity extends BridgeActivity {
             String payload = pendingFileJson;
             pendingFileJson = null;
             return payload;
+        }
+
+        @JavascriptInterface
+        public String consumePendingShortcut() {
+            String s = pendingShortcut;
+            pendingShortcut = null;
+            return s;
+        }
+
+        @JavascriptInterface
+        public boolean canUseDeviceAuth() {
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            return km != null && km.isDeviceSecure();
+        }
+
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public boolean requestDeviceAuth() {
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            if (km == null || !km.isDeviceSecure()) return false;
+            Intent intent = km.createConfirmDeviceCredentialIntent("解锁简账", "验证锁屏指纹、面容或密码以进入账本");
+            if (intent == null) return false;
+            runOnUiThread(() -> authLauncher.launch(intent));
+            return true;
+        }
+
+        @JavascriptInterface
+        public void setPrivacyScreen(boolean enabled) {
+            runOnUiThread(() -> {
+                if (enabled) {
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                } else {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+            });
         }
     }
 }

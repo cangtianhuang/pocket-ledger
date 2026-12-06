@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarRange,
   Download,
+  Hash,
   Link2,
   Pin,
   Plus,
+  Receipt,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -16,15 +19,23 @@ import {
   groupFallbackMerchants,
   groupTransactionsByDay,
 } from '../core/analytics';
-import { CATEGORIES, CATEGORY_MAP, getCategoryName } from '../core/categories';
+import { CATEGORIES, getCategoryName } from '../core/categories';
 import { formatCents } from '../core/money';
-import type { BillSource, Direction, SuspectPair, Transaction } from '../core/types';
+import type {
+  BillSource,
+  CategoryDef,
+  Direction,
+  SuspectPair,
+  Transaction,
+} from '../core/types';
 import { CategoryBadge } from './CategoryBadge';
 import { MonthPillStrip } from './MonthPillStrip';
 import { formatDayHeader, getSourceMeta } from './uiHelpers';
 
 export function LedgerView({
   transactions,
+  allCategories = CATEGORIES,
+  allUserTags = [],
   selectedMonth,
   availableMonths,
   suspectPairs,
@@ -34,12 +45,15 @@ export function LedgerView({
   onOpenManual,
   onOpenImport,
   onOpenBatchCategorize,
+  onBatchAddTag,
   onMergeSuspect,
   onDismissSuspect,
   onQuickBackup,
   onDismissBackupReminder,
 }: {
   transactions: Transaction[];
+  allCategories?: CategoryDef[];
+  allUserTags?: string[];
   selectedMonth: string; // 'ALL' or 'YYYY-MM'
   availableMonths: string[];
   suspectPairs: SuspectPair[];
@@ -49,6 +63,7 @@ export function LedgerView({
   onOpenManual: () => void;
   onOpenImport: () => void;
   onOpenBatchCategorize: () => void;
+  onBatchAddTag: (txIds: string[], tag: string) => Promise<void>;
   onMergeSuspect: (pair: SuspectPair) => Promise<void>;
   onDismissSuspect: (pair: SuspectPair) => Promise<void>;
   onQuickBackup: () => Promise<void>;
@@ -58,18 +73,31 @@ export function LedgerView({
   const [dirFilter, setDirFilter] = useState<'active' | Direction | 'all'>('active');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'merged' | BillSource>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [tagFilter, setTagFilter] = useState<string>('all');
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [showSuspectPanel, setShowSuspectPanel] = useState(false);
+  const [showBatchTagBox, setShowBatchTagBox] = useState(false);
+  const [batchTagInput, setBatchTagInput] = useState('');
 
   const summary = useMemo(
-    () => computePeriodSummary(transactions, { month: selectedMonth }),
-    [transactions, selectedMonth]
+    () =>
+      computePeriodSummary(transactions, {
+        month: selectedMonth,
+        customCategories: allCategories,
+      }),
+    [transactions, selectedMonth, allCategories]
   );
 
   const fallbackMerchantCount = useMemo(
     () => groupFallbackMerchants(transactions).length,
     [transactions]
   );
+
+  const hasCustomFilterActive =
+    Boolean(search.trim()) ||
+    sourceFilter !== 'all' ||
+    categoryFilter !== 'all' ||
+    tagFilter !== 'all';
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -90,15 +118,28 @@ export function LedgerView({
         return false;
       }
 
+      if (tagFilter !== 'all' && !(t.userTags ?? []).includes(tagFilter)) {
+        return false;
+      }
+
       if (q) {
-        const hay = `${t.merchant} ${t.description} ${t.accountName} ${t.note} ${getCategoryName(
-          t.categoryId
+        const hay = `${t.merchant} ${t.description} ${t.accountName} ${t.note} ${(t.userTags ?? []).join(' ')} ${getCategoryName(
+          t.categoryId,
+          allCategories
         )}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [summary.periodTransactions, dirFilter, sourceFilter, categoryFilter, search]);
+  }, [
+    summary.periodTransactions,
+    dirFilter,
+    sourceFilter,
+    categoryFilter,
+    tagFilter,
+    search,
+    allCategories,
+  ]);
 
   const groupedByDay = useMemo(() => groupTransactionsByDay(filtered), [filtered]);
 
@@ -106,6 +147,17 @@ export function LedgerView({
     fallbackMerchantCount > 0 ||
     suspectPairs.length > 0 ||
     (showBackupReminder && transactions.length > 0);
+
+  const handleApplyBatchTag = async () => {
+    const clean = batchTagInput.trim().replace(/^#/, '');
+    if (!clean || filtered.length === 0) return;
+    await onBatchAddTag(
+      filtered.map((t) => t.id),
+      clean
+    );
+    setBatchTagInput('');
+    setShowBatchTagBox(false);
+  };
 
   return (
     <div className="pb-24 animate-fade-in">
@@ -130,7 +182,6 @@ export function LedgerView({
           </button>
         </div>
 
-        {/* 1-Tap Scrollable Month Strip */}
         {availableMonths.length > 0 && (
           <MonthPillStrip
             availableMonths={availableMonths}
@@ -140,7 +191,6 @@ export function LedgerView({
           />
         )}
 
-        {/* Primary Metric & Glass Pills */}
         <div className="pt-0.5 space-y-3">
           <div>
             <div className="text-xs text-teal-100/80">实际净支出（已自动冲销退款与AA）</div>
@@ -285,7 +335,7 @@ export function LedgerView({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索商户、商品、账户或备注"
+              placeholder="搜索商户、商品、#标签或备注"
               className="w-full bg-white border border-slate-200/90 rounded-2xl pl-9 pr-8 py-2.5 text-sm shadow-2xs focus:outline-none focus:border-teal-600"
             />
             {search && (
@@ -302,7 +352,10 @@ export function LedgerView({
             type="button"
             onClick={() => setShowMoreFilters((v) => !v)}
             className={`p-2.5 rounded-2xl border shadow-2xs transition ${
-              showMoreFilters || sourceFilter !== 'all' || categoryFilter !== 'all'
+              showMoreFilters ||
+              sourceFilter !== 'all' ||
+              categoryFilter !== 'all' ||
+              tagFilter !== 'all'
                 ? 'bg-teal-50 border-teal-600 text-teal-700'
                 : 'bg-white border-slate-200/90 text-slate-600'
             }`}
@@ -368,21 +421,75 @@ export function LedgerView({
               </div>
             </div>
 
-            <div>
-              <div className="text-[11px] font-medium text-slate-400 mb-1.5">分类筛选</div>
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
-              >
-                <option value="all">全部分类</option>
-                {CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <div className="text-[11px] font-medium text-slate-400 mb-1">分类筛选</div>
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2"
+                >
+                  <option value="all">全部分类</option>
+                  {allCategories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <div className="text-[11px] font-medium text-slate-400 mb-1">专项 #标签</div>
+                <select
+                  value={tagFilter}
+                  onChange={(e) => setTagFilter(e.target.value)}
+                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2"
+                >
+                  <option value="all">全部标签</option>
+                  {allUserTags.map((t) => (
+                    <option key={t} value={t}>
+                      #{t}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
+          </div>
+        )}
+
+        {/* Batch Tag Action when Filtered */}
+        {hasCustomFilterActive && filtered.length > 0 && (
+          <div className="bg-white border border-teal-200/80 rounded-2xl px-3.5 py-2 text-xs flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-600">
+                当前筛选命中 <strong className="text-slate-900">{filtered.length}</strong> 笔
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowBatchTagBox((v) => !v)}
+                className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold"
+              >
+                <Hash size={12} />
+                {showBatchTagBox ? '收起' : '批量打 #标签'}
+              </button>
+            </div>
+            {showBatchTagBox && (
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={batchTagInput}
+                  onChange={(e) => setBatchTagInput(e.target.value)}
+                  placeholder="输入标签（如：南京旅行 或 待报销）"
+                  className="flex-1 text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyBatchTag}
+                  className="px-3 py-1.5 rounded-xl bg-teal-700 text-white font-semibold"
+                >
+                  应用到 {filtered.length} 笔
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -448,7 +555,7 @@ export function LedgerView({
                     tx.refundedAmountCents < tx.amountCents;
                   const catName = isTransfer
                     ? '内部流转'
-                    : CATEGORY_MAP[tx.categoryId]?.name ?? '其他';
+                    : getCategoryName(tx.categoryId, allCategories);
 
                   return (
                     <button
@@ -459,6 +566,7 @@ export function LedgerView({
                     >
                       <CategoryBadge
                         categoryId={isTransfer ? 'other_expense' : tx.categoryId}
+                        customCategories={allCategories}
                       />
 
                       <div className="flex-1 min-w-0">
@@ -479,20 +587,22 @@ export function LedgerView({
                               {tx.sources.length >= 3 ? '三方' : '合并'}
                             </span>
                           )}
-                          {tx.isFixedLarge && (
+                          {tx.amortizeMonths && tx.amortizeMonths >= 2 && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 font-medium shrink-0">
+                              <CalendarRange size={9} />
+                              分摊{tx.amortizeMonths}期
+                            </span>
+                          )}
+                          {tx.reimbursable && !fullyRefunded && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 font-medium shrink-0">
+                              <Receipt size={9} />
+                              待报销
+                            </span>
+                          )}
+                          {tx.isFixedLarge && !tx.amortizeMonths && (
                             <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-medium shrink-0">
                               <Pin size={9} />
                               固定
-                            </span>
-                          )}
-                          {!tx.isFixedLarge && tx.tags.includes('亲情卡') && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-600 font-medium shrink-0">
-                              亲情卡
-                            </span>
-                          )}
-                          {tx.manualOffsetTargetId && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-medium shrink-0">
-                              冲抵
                             </span>
                           )}
                         </div>
@@ -516,6 +626,14 @@ export function LedgerView({
                               );
                             })}
                           </span>
+                          {(tx.userTags ?? []).slice(0, 1).map((tag) => (
+                            <span
+                              key={tag}
+                              className="text-[10px] text-teal-700 dark:text-teal-400 shrink-0 font-medium"
+                            >
+                              #{tag}
+                            </span>
+                          ))}
                           {(tx.note || tx.description) && (
                             <span className="truncate">
                               · {tx.note || tx.description}

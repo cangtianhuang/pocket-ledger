@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   FileText,
   History,
+  Lock,
   Trash2,
   Upload,
   X,
@@ -26,12 +27,19 @@ export interface PendingMapping {
   preview: TablePreview;
 }
 
+export interface PendingEncryptedBackup {
+  fileName: string;
+  encryptedText: string;
+}
+
 export function ImportView({
   batches,
   suspectPairs,
   externalNotice,
   externalPendingMapping,
+  externalPendingBackup,
   onClearExternalPendingMapping,
+  onClearExternalPendingBackup,
   onDataChanged,
   onMergeSuspect,
   onDismissSuspect,
@@ -40,7 +48,9 @@ export function ImportView({
   suspectPairs: SuspectPair[];
   externalNotice: { fileName: string; ok: boolean; message: string } | null;
   externalPendingMapping?: PendingMapping | null;
+  externalPendingBackup?: PendingEncryptedBackup | null;
   onClearExternalPendingMapping?: () => void;
+  onClearExternalPendingBackup?: () => void;
   onDataChanged: () => Promise<void>;
   onMergeSuspect: (pair: SuspectPair) => Promise<void>;
   onDismissSuspect: (pair: SuspectPair) => Promise<void>;
@@ -53,6 +63,9 @@ export function ImportView({
   >([]);
   const [pendingMapping, setPendingMapping] = useState<PendingMapping | null>(null);
   const [mappingForm, setMappingForm] = useState<GenericColumnMapping | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<PendingEncryptedBackup | null>(null);
+  const [backupPwd, setBackupPwd] = useState('');
+  const [backupPwdError, setBackupPwdError] = useState('');
 
   useEffect(() => {
     if (externalPendingMapping) {
@@ -60,6 +73,14 @@ export function ImportView({
       setMappingForm(externalPendingMapping.preview.suggestedMapping);
     }
   }, [externalPendingMapping]);
+
+  useEffect(() => {
+    if (externalPendingBackup) {
+      setPendingBackup(externalPendingBackup);
+      setBackupPwd('');
+      setBackupPwdError('');
+    }
+  }, [externalPendingBackup]);
 
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -77,6 +98,18 @@ export function ImportView({
               fileName: file.name,
               ok: true,
               message: `从备份合并恢复 ${outcome.records} 条记录与 ${outcome.rules} 条规则`,
+            });
+          } else if (outcome.kind === 'needs_password') {
+            setPendingBackup({
+              fileName: outcome.fileName,
+              encryptedText: outcome.encryptedText,
+            });
+            setBackupPwd('');
+            setBackupPwdError('');
+            logs.push({
+              fileName: file.name,
+              ok: true,
+              message: '检测到加密备份文件，请在弹窗输入口令完成解密恢复',
             });
           } else if (outcome.kind === 'imported') {
             const batch = outcome.batch;
@@ -115,6 +148,36 @@ export function ImportView({
     } finally {
       setImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleUnlockBackup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingBackup) return;
+    setImporting(true);
+    try {
+      const res = await ledgerStore.restoreBackup(
+        pendingBackup.encryptedText,
+        'merge',
+        backupPwd
+      );
+      setStatusLog((prev) => [
+        ...prev,
+        {
+          fileName: pendingBackup.fileName,
+          ok: true,
+          message: `已解密并合并恢复 ${res.records} 条记录与 ${res.rules} 条规则`,
+        },
+      ]);
+      setPendingBackup(null);
+      setBackupPwd('');
+      setBackupPwdError('');
+      onClearExternalPendingBackup?.();
+      await onDataChanged();
+    } catch (err) {
+      setBackupPwdError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -171,17 +234,16 @@ export function ImportView({
       </div>
 
       <div className="p-4 space-y-4">
-        {/* Modern Upload Card - no `accept` so Android file picker never grays out CSV */}
         <div className="bg-white rounded-3xl border border-slate-200/80 p-5 text-center space-y-3.5 shadow-2xs">
           <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-teal-50 to-emerald-50 border border-teal-200/60 text-teal-700 mx-auto flex items-center justify-center">
             <Upload size={24} />
           </div>
           <div>
             <div className="text-sm font-semibold text-slate-900">
-              从手机 Download 目录选取账单文件
+              从手机 Download 目录选取账单或备份文件
             </div>
             <div className="text-xs text-slate-400 mt-1">
-              可同时多选微信、支付宝、京东、美团、招行流水，系统自动识别去重
+              支持微信、支付宝、京东、美团、招行 PDF 及 `.json` / 加密 `.plbak` 备份
             </div>
           </div>
 
@@ -202,7 +264,6 @@ export function ImportView({
           </button>
         </div>
 
-        {/* Supported Platform Badges */}
         <div className="grid grid-cols-5 gap-1.5 text-center">
           {[
             { source: 'wechat' as const, icon: FileSpreadsheet, title: '微信', desc: '.xlsx' },
@@ -228,7 +289,6 @@ export function ImportView({
           })}
         </div>
 
-        {/* Suspect Near-Amount Duplicates */}
         {suspectPairs.length > 0 && (
           <div className="bg-orange-50/90 border border-orange-200/90 rounded-2xl p-3.5 space-y-2.5 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-orange-900">
@@ -270,7 +330,6 @@ export function ImportView({
           </div>
         )}
 
-        {/* Result Logs */}
         {displayLogs.length > 0 && (
           <div className="space-y-2">
             {displayLogs.map((item, idx) => (
@@ -296,11 +355,10 @@ export function ImportView({
           </div>
         )}
 
-        {/* Import History Batches with Confirm-Before-Undo */}
         <div className="bg-white rounded-2xl border border-slate-200/75 overflow-hidden shadow-2xs">
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-              <History size={16} className="text-teal-700" />
+              <History size={16} className="text-teal-700 dark:text-teal-400" />
               导入历史（{batches.length}）
             </div>
             <span className="text-[11px] text-slate-400">支持安全撤销单批导入</span>
@@ -363,11 +421,62 @@ export function ImportView({
         </div>
       </div>
 
+      {/* Encrypted Backup Password Modal */}
+      {pendingBackup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] px-4">
+          <form
+            onSubmit={handleUnlockBackup}
+            className="w-full max-w-sm bg-white rounded-3xl p-5 space-y-4 shadow-2xl animate-fade-in"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <Lock size={16} className="text-teal-700" />
+                输入加密备份口令
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingBackup(null);
+                  onClearExternalPendingBackup?.();
+                }}
+                className="p-1 text-slate-400"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="text-xs text-slate-500 truncate">
+              文件：{pendingBackup.fileName}
+            </div>
+            <input
+              type="password"
+              value={backupPwd}
+              onChange={(e) => {
+                setBackupPwd(e.target.value);
+                setBackupPwdError('');
+              }}
+              placeholder="输入导出时设置的加密口令"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5"
+              autoFocus
+            />
+            {backupPwdError && (
+              <div className="text-xs text-rose-600">{backupPwdError}</div>
+            )}
+            <button
+              type="submit"
+              disabled={importing}
+              className="w-full py-2.5 rounded-xl bg-teal-700 text-white text-sm font-semibold disabled:opacity-60"
+            >
+              {importing ? '解密中...' : '解密并合并恢复'}
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Generic CSV/Excel Mapper Modal */}
       {pendingMapping && mappingForm && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px]">
           <div className="w-full max-w-lg bg-white rounded-t-3xl max-h-[88vh] flex flex-col safe-pb animate-sheet-up">
-            <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mt-2.5" />
+            <div className="w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mt-2.5" />
             <div className="flex items-center justify-between px-5 pt-3 pb-3 border-b border-slate-100">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">通用表格列映射向导</h3>

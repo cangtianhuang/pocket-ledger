@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   html,
   body {
@@ -11,6 +13,64 @@
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
       "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   }
+
+  html.dark,
+  html.dark body {
+    background-color: #0b1120;
+    color: #f1f5f9;
+    color-scheme: dark;
+  }
+}
+
+/* Harmonized Dark Mode Surface & Input Overrides */
+html.dark .bg-\[\#f5f7fa\] {
+  background-color: #0b1120 !important;
+}
+html.dark .bg-white {
+  background-color: #111827 !important;
+}
+html.dark .bg-white\/90 {
+  background-color: rgb(17 24 39 / 0.92) !important;
+}
+html.dark .bg-slate-50,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/80,
+html.dark .bg-slate-50\/90 {
+  background-color: #1e293b !important;
+}
+html.dark .bg-slate-100 {
+  background-color: #1e293b !important;
+}
+html.dark .border-slate-200,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-200\/75,
+html.dark .border-slate-200\/90,
+html.dark .border-slate-200\/70 {
+  border-color: #1e293b !important;
+}
+html.dark .border-slate-100,
+html.dark .divide-slate-100 > :not(:last-child),
+html.dark .divide-slate-100\/80 > :not(:last-child) {
+  border-color: #1e293b !important;
+}
+html.dark .text-slate-900 {
+  color: #f8fafc !important;
+}
+html.dark .text-slate-800 {
+  color: #e2e8f0 !important;
+}
+html.dark .text-slate-700 {
+  color: #cbd5e1 !important;
+}
+html.dark .text-slate-600 {
+  color: #94a3b8 !important;
+}
+html.dark .text-slate-500 {
+  color: #94a3b8 !important;
+}
+html.dark input,
+html.dark select {
+  color: #f1f5f9;
 }
 
 .safe-pt {

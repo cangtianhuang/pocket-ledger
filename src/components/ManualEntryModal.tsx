@@ -2,15 +2,17 @@ import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { CATEGORIES } from '../core/categories';
 import { formatDateTime, parseCents } from '../core/money';
-import type { Direction } from '../core/types';
+import type { CategoryDef, Direction } from '../core/types';
 import { CategoryBadge } from './CategoryBadge';
 
 export function ManualEntryModal({
   existingAccounts = [],
+  allCategories = CATEGORIES,
   onClose,
   onSubmit,
 }: {
   existingAccounts?: string[];
+  allCategories?: CategoryDef[];
   onClose: () => void;
   onSubmit: (input: {
     datetime: string;
@@ -35,7 +37,7 @@ export function ManualEntryModal({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const cats = CATEGORIES.filter((c) => c.direction === direction || c.direction === 'both');
+  const cats = allCategories.filter((c) => c.direction === direction || c.direction === 'both');
 
   const accountChips = useMemo(() => {
     const base = ['现金', '微信零钱', '支付宝'];
@@ -157,7 +159,7 @@ export function ManualEntryModal({
                         : 'border-slate-200 text-slate-600'
                     }`}
                   >
-                    <CategoryBadge categoryId={cat.id} size="sm" />
+                    <CategoryBadge categoryId={cat.id} customCategories={allCategories} size="sm" />
                     <span className="truncate max-w-full">{cat.name}</span>
                   </button>
                 );
