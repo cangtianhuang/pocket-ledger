@@ -18,12 +18,13 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - run: npm ci
       - run: npm run test:run
       - run: npm run build
+      - run: npm run build:standalone
 
       - name: Setup JDK 21 for Android APK
         if: startsWith(github.ref, 'refs/tags/v')
@@ -36,9 +37,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           npx cap sync android
-          sed -i 's|https\\://mirrors.cloud.tencent.com/gradle/gradle-9.8.2-bin.zip|https\\://services.gradle.org/distributions/gradle-9.8.2-bin.zip|g' android/gradle/wrapper/gradle-wrapper.properties
-          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          sed -i 's|mirrors.cloud.tencent.com/gradle|services.gradle.org/distributions|g' android/gradle/wrapper/gradle-wrapper.properties
+          ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMGR="$(command -v sdkmanager || ls "$ANDROID_SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n 1 || true)"
+          if [ -n "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses >/dev/null || true
           fi
           cd android
           chmod +x gradlew

@@ -119,7 +119,7 @@ export const myBankAdapter: TableStatementAdapter = {
 ## 本地开发与构建指南
 
 ### 1. 前置环境
-- **Node.js** `>= 20`
+- **Node.js** `>= 24`
 - **Java 21 + Android SDK**（仅构建 Android APK 时需要）
 
 ### 2. 常用命令
